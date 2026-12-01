@@ -1,3 +1,4 @@
+import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getStorageBucket } from "@/lib/firebase-admin";
@@ -153,6 +154,7 @@ async function generateMergedQuestions(
     title: string;
     instructions?: string;
     sharedContext?: string;
+    learnerPrompt: string;
   },
   handle: MeteredTextModel,
   customPromptTemplate?: string | null,
@@ -185,7 +187,7 @@ async function generateMergedQuestions(
     schema,
     schemaName: "dynamicQuestionsSchema",
     messages: [
-      { role: "system", content: systemMessage },
+      { role: "system", content: systemMessage + context.learnerPrompt },
       {
         role: "user",
         content: buildDynamicGenerationUserMessage(n),
@@ -414,7 +416,7 @@ export async function POST(request: NextRequest) {
     const generatedQuestions = await generateMergedQuestions(
       templates,
       fileContent,
-      context,
+      { ...context, learnerPrompt: await getClassLearnerPrompt(supabase, classDbId) },
       handle,
       assignment.dynamic_generation_prompt as string | null,
       (assignment.activity_type as ActivityTypeKind) ?? undefined,

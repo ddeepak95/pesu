@@ -1,5 +1,10 @@
 # Project conventions
 
+## UI consistency
+
+- Before changing a screen, inspect a comparable control on that screen or in the same workflow. Reuse its shared components, spacing, and interaction patterns.
+- In settings, use the shared `Input` for short text and place optional explanatory copy in an `InfoTooltip` beside the label. Keep essential instructions and validation visible. See [General settings](src/components/Teacher/Classes/Settings/GeneralSettingsSection.tsx) for the label and tooltip layout.
+
 ## Client-side data reads (Supabase)
 
 All client-side Supabase reads MUST flow through an SWR hook defined under

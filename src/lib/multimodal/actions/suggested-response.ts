@@ -87,7 +87,7 @@ export async function handleSuggestedResponseAction(
     schemaName: "suggestedResponseResultSchema",
     maxRetries: 1,
     messages: [
-      { role: "system", content: systemPrompt },
+      { role: "system", content: systemPrompt + (args.learnerPrompt ?? "") },
       { role: "user", content: userPrompt },
     ],
   });

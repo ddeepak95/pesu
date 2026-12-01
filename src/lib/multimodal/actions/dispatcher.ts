@@ -43,6 +43,7 @@ export interface DispatchActionArgs {
    * handlers must author their payload in this language to match the chat.
    */
   languageLabel: string;
+  learnerPrompt?: string;
   /**
    * Human-readable support language, e.g. "English". Used by handlers that
    * need to generate a translation (e.g. suggested_response).

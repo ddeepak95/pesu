@@ -111,7 +111,7 @@ export const KONVO_TTS_MODEL_VOICES: Readonly<
     da: "a466f9e2-28eb-4bb7-925c-8e8984950700",
     nl: "da743a82-ddf2-4d9b-8eb8-ff67ca0b138e",
     en: "630ed21c-2c5c-41cf-9d82-10a7fd668370",
-    "en-IN": "638efaaa-4d0c-442e-b701-3fae16aad012",
+    "en-IN": "39d518b7-fd0b-4676-9b8b-29d64ff31e12", // Aarav - Old Time Storyteller
     fr: "ab636c8b-9960-4fb3-bb0c-b7b655fb9745",
     de: "1ade29fc-6b82-4607-9e70-361720139b12",
     el: "50849023-76e9-46c7-af52-9ec39888a165",

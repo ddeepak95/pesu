@@ -1,3 +1,4 @@
+import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import { after, NextRequest, NextResponse } from "next/server";
 import { getClassDbIdForAssignment } from "@/lib/assignments/assignmentClassCache";
 import { AiNotConfiguredError } from "@/lib/ai/credentials/resolve";
@@ -263,9 +264,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const [{ data: { user } }, learnerPrompt] = await Promise.all([
+      supabase.auth.getUser(),
+      getClassLearnerPrompt(supabase, classDbId),
+    ]);
     const userId = user?.id ?? null;
 
     return await runWithAiContext({ userId, classId: classDbId }, async () => {
@@ -622,15 +624,9 @@ export async function POST(request: NextRequest) {
                 enqueue({ type: "speech_end", index: 0 });
               }
             } catch (audioError) {
-              // Only surface errors if speech was actually started — if the
-              // session was cancelled before any audio was sent (e.g. the LLM
-              // produced empty speech), the cancellation error is harmless.
-              if (!aborted && speechStartSent) {
-                const message =
-                  audioError instanceof Error
-                    ? audioError.message
-                    : "TTS audio stream failed";
-                enqueue({ type: "error", error: message });
+              if (!aborted && fullReply.trim()) {
+                console.warn("[multimodal/turn] Tutor audio generation failed", audioError);
+                enqueue({ type: "speech_error" });
               }
             }
           })();
@@ -642,7 +638,7 @@ export async function POST(request: NextRequest) {
           }
 
           const streamCallBase = {
-            systemPrompt: systemPrompt + documentContext,
+            systemPrompt: systemPrompt + learnerPrompt + documentContext,
             greeting,
             messages: sdkMessages,
             availableActions: enabledActions,
@@ -1055,6 +1051,7 @@ export async function POST(request: NextRequest) {
               languageLabel: localeLabel(language),
               ...(supportAvail ? { supportLanguageLabel: localeLabel(supportAvail) } : {}),
               recentMessages,
+              learnerPrompt,
               classId: classDbId,
               assignmentId,
               questionOrder,

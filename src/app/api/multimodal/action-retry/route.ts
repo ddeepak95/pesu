@@ -1,3 +1,4 @@
+import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import { NextRequest, NextResponse } from "next/server";
 
 import { createServerSupabaseClient } from "@/lib/supabase-server";
@@ -165,6 +166,7 @@ export async function POST(request: NextRequest) {
             ? { supportLanguageLabel: localeLabel(supportLanguage) }
             : {}),
           recentMessages,
+          learnerPrompt: await getClassLearnerPrompt(supabase, classDbId),
           classId: classDbId,
           assignmentId,
           questionOrder,

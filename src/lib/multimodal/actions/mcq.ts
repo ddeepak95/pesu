@@ -71,7 +71,7 @@ export async function handleMcqAction(
             `Difficulty: ${action.difficulty}\n` +
             (action.guidance ? `Requirement: ${action.guidance}\n` : "") +
             `Write the question, all four choices, and the explanation in ${languageLabel} ` +
-            `to match the conversation language.`,
+            `to match the conversation language.` + (args.learnerPrompt ?? ""),
         },
       ],
     });

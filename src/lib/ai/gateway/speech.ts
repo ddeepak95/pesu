@@ -300,6 +300,21 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
     // WS session streams raw L16 while its batch endpoint returns WAV).
     let sessionStreamFormat: TtsStreamFormat = this.streamFormat;
 
+    async function* measureAudio(source: AsyncIterable<Uint8Array>) {
+      try {
+        for await (const chunk of source) {
+          bytesConsumed += chunk.byteLength;
+          yield chunk;
+        }
+      } catch (err) {
+        if (!finalized && invocationId) {
+          finalized = true;
+          await failAiInvocation(invocationId, err, startedAtMs);
+        }
+        throw err;
+      }
+    }
+
     const finalize = async () => {
       if (finalized) return;
       finalized = true;
@@ -345,12 +360,7 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
           charactersPushed += text.length;
           session.pushTranscript(text, pushOpts?.continueGeneration ?? true);
         },
-        consumeAudio: async function* () {
-          for await (const chunk of session.consumeAudio()) {
-            bytesConsumed += chunk.byteLength;
-            yield chunk;
-          }
-        },
+        consumeAudio: () => measureAudio(session.consumeAudio()),
         close: async () => {
           session.close();
           await finalize();
@@ -381,12 +391,7 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
           session.pushText(text);
           if (pushOpts?.continueGeneration === false) session.flush();
         },
-        consumeAudio: async function* () {
-          for await (const chunk of session.consumeAudio()) {
-            bytesConsumed += chunk.byteLength;
-            yield chunk;
-          }
-        },
+        consumeAudio: () => measureAudio(session.consumeAudio()),
         close: async () => {
           session.close();
           await finalize();

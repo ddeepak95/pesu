@@ -1,5 +1,6 @@
 "use client";
 
+import { useSWRConfig } from "swr";
 import { useMemo, useState } from "react";
 import { Class, ClassLanguageConfig } from "@/types/class";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import ClassLearnerContextField from "../ClassLearnerContextField";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -42,7 +44,9 @@ export default function GeneralSettingsSection({
   isOwner,
   onUpdated,
 }: GeneralSettingsSectionProps) {
+  const { mutate } = useSWRConfig();
   const { user } = useAuth();
+  const [learnerContext, setLearnerContext] = useState(classData.learner_context ?? "");
   const [className, setClassName] = useState(classData.name);
   const [preferredLanguage, setPreferredLanguage] = useState(
     classData.preferred_language || "en"
@@ -97,6 +101,7 @@ export default function GeneralSettingsSection({
   };
 
   const hasChanges =
+    learnerContext.trim() !== (classData.learner_context ?? "") ||
     className !== classData.name ||
     preferredLanguage !== (classData.preferred_language || "en") ||
     JSON.stringify(currentLangConfig) !== JSON.stringify(savedLangConfig);
@@ -119,11 +124,14 @@ export default function GeneralSettingsSection({
     setSuccess(false);
 
     try {
-      await updateClass(classData.id, {
+      const updated = await updateClass(classData.id, {
         name: className.trim(),
+        learner_context: learnerContext.trim() || null,
         preferred_language: preferredLanguage,
         language_config: currentLangConfig,
       });
+      await mutate(["class", classData.class_id], updated, { revalidate: false });
+      void mutate(["classesByUser", user.id]);
       setSuccess(true);
       onUpdated();
       setTimeout(() => setSuccess(false), 3000);
@@ -161,6 +169,13 @@ export default function GeneralSettingsSection({
             disabled={!isOwner || saving}
           />
         </div>
+
+        <ClassLearnerContextField
+          compact
+          value={learnerContext}
+          onChange={setLearnerContext}
+          disabled={!isOwner || saving}
+        />
 
         <div className="space-y-2">
           <div className="flex items-center gap-1.5">

@@ -17,12 +17,13 @@ export default function CreateClass({ onClassCreated }: CreateClassProps) {
   const handleSubmit = async (data: {
     name: string;
     preferredLanguage: string;
+    learnerContext: string;
   }) => {
     if (!user) {
       throw new Error("You must be logged in to create a class");
     }
 
-    await createClass(data.name, user.id, data.preferredLanguage);
+    await createClass(data.name, user.id, data.preferredLanguage, null, data.learnerContext);
 
     if (onClassCreated) {
       onClassCreated();

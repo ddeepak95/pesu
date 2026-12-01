@@ -44,11 +44,13 @@ export default function CreateInstitutionClass({
   const handleSubmit = async (data: {
     name: string;
     preferredLanguage: string;
+    learnerContext: string;
   }) => {
     const created = await createClassForInstitution(
       institutionId,
       data.name,
-      data.preferredLanguage
+      data.preferredLanguage,
+      data.learnerContext,
     );
     setJustCreated({
       classId: created.classData.id,

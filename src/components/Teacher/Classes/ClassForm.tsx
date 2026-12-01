@@ -11,6 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import ClassLearnerContextField from "./ClassLearnerContextField";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -20,7 +21,7 @@ interface ClassFormProps {
   mode: "create" | "edit";
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (data: { name: string; preferredLanguage: string }) => Promise<void>;
+  onSubmit: (data: { name: string; preferredLanguage: string; learnerContext: string }) => Promise<void>;
   initialName?: string;
   initialLanguage?: string;
   triggerButton?: React.ReactNode;
@@ -37,6 +38,7 @@ export default function ClassForm({
 }: ClassFormProps) {
   const [className, setClassName] = useState(initialName);
   const [preferredLanguage, setPreferredLanguage] = useState(initialLanguage);
+  const [learnerContext, setLearnerContext] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,11 +69,13 @@ export default function ClassForm({
       await onSubmit({
         name: className.trim(),
         preferredLanguage,
+        learnerContext: learnerContext.trim(),
       });
       
       // Reset form only on create mode
       if (mode === "create") {
         setClassName("");
+        setLearnerContext("");
         setPreferredLanguage(initialLanguage);
       }
       
@@ -106,6 +110,7 @@ export default function ClassForm({
               disabled={loading}
             />
           </div>
+          <ClassLearnerContextField value={learnerContext} onChange={setLearnerContext} disabled={loading} />
           <div className="space-y-2">
             <Label htmlFor="preferredLanguage">Preferred Language</Label>
             <SearchableSelect

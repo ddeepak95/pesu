@@ -1,3 +1,4 @@
+import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import { NextRequest, NextResponse } from "next/server";
 import { supportedLanguages } from "@/utils/supportedLanguages";
 import type { RubricItem } from "@/types/assignment";
@@ -127,7 +128,8 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
-    const baseUser = `${contextText}
+    const learnerPrompt = classDbId ? await getClassLearnerPrompt(supabase, classDbId) : "";
+    const baseUser = `${contextText}${learnerPrompt}
 
 Preferred Language (fallback if detection uncertain): ${preferredLanguageName}`;
 

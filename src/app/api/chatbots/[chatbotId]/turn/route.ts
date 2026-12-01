@@ -1,3 +1,4 @@
+import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import { matchChatbotImages } from "@/lib/chatbots/imagesServer";
 import { requireChatbotAccess } from "@/lib/chatbots/access";
 import type { ChatbotConversation } from "@/types/chatbot";
@@ -98,6 +99,7 @@ export async function POST(
           .eq("id", bot.id)
           .single();
         if (botError) throw botError;
+        const learnerPrompt = await getClassLearnerPrompt(service, bot.class_id);
         const history: Array<{ role: "user" | "assistant"; content: string }> =
           [];
         for (let offset = 0; ; offset += 500) {
@@ -138,7 +140,7 @@ export async function POST(
                   messages: [
                     {
                       role: "system",
-                      content: buildChatbotPrompt({ ...currentBot, language: chatbotConversationLanguage(currentBot, reservedConversation?.language ?? null) }),
+                      content: buildChatbotPrompt({ ...currentBot, language: chatbotConversationLanguage(currentBot, reservedConversation?.language ?? null) }) + learnerPrompt,
                     },
                     ...history,
                     {

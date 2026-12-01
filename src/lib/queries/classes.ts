@@ -24,7 +24,7 @@ export async function getClassesByUser(userId: string): Promise<Class[]> {
   console.log("Fetching classes for user:", userId);
 
   const CLASS_COLUMNS =
-    "id, name, class_id, created_by, created_at, updated_at, status, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id";
+    "id, name, class_id, created_by, created_at, updated_at, status, learner_context, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id";
 
   const { data: teachRows, error: teachError } = await supabase
     .from("class_teachers")
@@ -72,7 +72,7 @@ export async function getArchivedClassesByUser(userId: string): Promise<Class[]>
   const supabase = createClient();
 
   const CLASS_COLUMNS =
-    "id, name, class_id, created_by, created_at, updated_at, status, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id";
+    "id, name, class_id, created_by, created_at, updated_at, status, learner_context, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id";
 
   const { data: teachRows, error: teachError } = await supabase
     .from("class_teachers")
@@ -115,7 +115,8 @@ export async function createClass(
   name: string,
   userId: string,
   preferredLanguage: string = "en",
-  institutionId: string | null = null
+  institutionId: string | null = null,
+  learnerContext?: string,
 ): Promise<Class> {
   const supabase = createClient();
   const classId = generateClassId();
@@ -128,6 +129,7 @@ export async function createClass(
       created_by: userId,
       status: "active",
       preferred_language: preferredLanguage,
+      learner_context: learnerContext?.trim() || null,
       ...(institutionId ? { institution_id: institutionId } : {}),
     })
     .select()
@@ -157,7 +159,8 @@ export interface CreatedInstitutionClass {
 export async function createClassForInstitution(
   institutionId: string,
   name: string,
-  preferredLanguage: string = "en"
+  preferredLanguage: string = "en",
+  learnerContext?: string,
 ): Promise<CreatedInstitutionClass> {
   const supabase = createClient();
   const classId = generateClassId();
@@ -166,6 +169,7 @@ export async function createClassForInstitution(
     p_institution_id: institutionId,
     p_name: name,
     p_class_id: classId,
+    p_learner_context: learnerContext?.trim() || null,
     p_preferred_language: preferredLanguage,
   });
 
@@ -197,12 +201,12 @@ export async function updateClass(
  */
 export async function updateClass(
   classId: string,
-  updates: Partial<Pick<Class, "name" | "preferred_language" | "language_config" | "enable_progressive_unlock" | "student_assignment_strategy">>
+  updates: Partial<Pick<Class, "name" | "learner_context" | "preferred_language" | "language_config" | "enable_progressive_unlock" | "student_assignment_strategy">>
 ): Promise<Class>;
 
 export async function updateClass(
   classId: string,
-  nameOrUpdates: string | Partial<Pick<Class, "name" | "preferred_language" | "language_config" | "enable_progressive_unlock" | "student_assignment_strategy">>,
+  nameOrUpdates: string | Partial<Pick<Class, "name" | "learner_context" | "preferred_language" | "language_config" | "enable_progressive_unlock" | "student_assignment_strategy">>,
   userId?: string,
   preferredLanguage?: string
 ): Promise<Class> {
@@ -351,7 +355,7 @@ export async function getClassByClassId(classId: string): Promise<Class | null> 
 
   const { data, error } = await supabase
     .from("classes")
-    .select("id, name, class_id, created_by, created_at, updated_at, status, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id")
+    .select("id, name, class_id, created_by, created_at, updated_at, status, learner_context, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id")
     .eq("class_id", classId)
     .in("status", ["active", "archived"])
     .single();
@@ -403,7 +407,7 @@ export async function getClassesByStudent(studentId: string): Promise<Class[]> {
   // Fetch the actual class data
   const { data: classes, error: classesError } = await supabase
     .from("classes")
-    .select("id, name, class_id, created_by, created_at, updated_at, status, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id")
+    .select("id, name, class_id, created_by, created_at, updated_at, status, learner_context, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id")
     .in("id", classDbIds)
     .eq("status", "active");
 
@@ -476,7 +480,7 @@ export async function saveProgressViewConfig(
 }
 
 const CLASS_COLUMNS_FULL =
-  "id, name, class_id, created_by, created_at, updated_at, status, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id";
+  "id, name, class_id, created_by, created_at, updated_at, status, learner_context, preferred_language, language_config, group_count, enable_progressive_unlock, student_assignment_strategy, progress_view_config, institution_id";
 
 /**
  * Duplicate a class with all settings, profile fields, groups, and content.
@@ -514,6 +518,7 @@ export async function duplicateClass(
     class_id: newClassId,
     created_by: userId,
     status: "active" as const,
+    learner_context: source.learner_context,
     preferred_language: source.preferred_language ?? "en",
     language_config: source.language_config ?? null,
     group_count: source.group_count ?? 1,

@@ -102,6 +102,7 @@ type MultimodalTurnEvent =
   | { type: "text-delta"; content: string }
   | { type: "end_conversation" }
   | { type: "speech_start"; index?: number; sampleRate?: number }
+  | { type: "speech_error" }
   | { type: "speech_chunk"; index?: number; base64: string }
   | { type: "speech_end"; index?: number }
   | {
@@ -1177,6 +1178,8 @@ export function MultimodalInputArea({
             showWarningToast(
               "No speech detected. Try speaking louder and closer to the mic.",
             );
+          } else if (event.type === "speech_error") {
+            showWarningToast("Tutor audio could not be generated for this reply.");
           } else if (event.type === "speech_start") {
             setIsReconnecting(false);
             if (typeof event.sampleRate === "number" && event.sampleRate > 0) {

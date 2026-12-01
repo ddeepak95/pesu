@@ -1,3 +1,4 @@
+import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
@@ -25,7 +26,10 @@ export async function POST(request: Request) {
   const { data: allowed, error } = await supabase.rpc("chatbot_teacher", { p_class_id: classId });
   if (error || !allowed) return NextResponse.json({ error: "Class editing permission required." }, { status: 403 });
   try {
-    const templates = await listAvailableTemplatesForClass(classId, supabase);
+    const [templates, learnerPrompt] = await Promise.all([
+      listAvailableTemplatesForClass(classId, supabase),
+      getClassLearnerPrompt(supabase, classId),
+    ]);
     if (!templates.length) return NextResponse.json({ error: "Enable an activity template for this class first." }, { status: 409 });
     const result = await runWithAiContext({ userId: user.id, classId }, async () => {
       const model = await resolveMeteredModel({ appFunctionKey: "text.activity_authoring", context: { classDbId: classId } });
@@ -38,7 +42,7 @@ Use settings.studentInstructions for directions to learners. The selected activi
 
 For revisions, start from the supplied form and change only what the teacher requests. Omit unchanged settings and inherited template defaults. When editing questions, return the full list in order. For an unchanged question, return its existing id with null content. For a revised question, return its id and only the changed content fields. For a new question, return a null id with prompt, expected_answer, and rubric. Omit questions on settings-only revisions.
 
-Use the supplied language codes and class audio capabilities. File-based dynamic questions require file submissions. If requirements conflict or cannot be supported, ask a focused question with null changes. Otherwise summarize the changes applied to the form.` },
+Use the supplied language codes and class audio capabilities. File-based dynamic questions require file submissions. If requirements conflict or cannot be supported, ask a focused question with null changes. Otherwise summarize the changes applied to the form.` + learnerPrompt },
         { role: "user", content: JSON.stringify({ templates: templates.map(({ id, name, description, definition }) => ({ id, name, description, defaults: definition.defaults, generation: definition.generation })), languages: getAppLocaleTags(), form, history, prompt }) },
       ] });
     });

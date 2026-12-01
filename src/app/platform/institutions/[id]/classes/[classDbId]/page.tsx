@@ -13,7 +13,7 @@ export const metadata = {
 };
 
 const CLASS_COLUMNS =
-  "id, name, class_id, created_by, created_at, updated_at, status, preferred_language, group_count, enable_progressive_unlock, student_assignment_strategy, institution_id";
+  "id, name, class_id, created_by, created_at, updated_at, status, learner_context, preferred_language, group_count, enable_progressive_unlock, student_assignment_strategy, institution_id";
 
 export default async function PlatformClassSettingsPage({
   params,

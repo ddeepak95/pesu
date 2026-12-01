@@ -48,6 +48,7 @@ export interface Class {
   updated_at: string;
   status: "active" | "deleted" | "archived";
   preferred_language: string;
+  learner_context?: string | null;
   language_config?: ClassLanguageConfig | null;
   group_count?: number;
   enable_progressive_unlock?: boolean;
