@@ -8,6 +8,7 @@ import {
   type TemplateDefinition,
 } from "@/lib/activityTypes/templates";
 import type { FeedbackFocusArea } from "@/lib/feedbackFocus";
+import type { AuthoringTurn } from "@/lib/activityAuthoring";
 import { nanoid } from "nanoid";
 import { softDeleteContentItemByRef } from "./contentItems";
 
@@ -218,6 +219,7 @@ export async function createAssignment(
     shared_context_enabled?: boolean; // Additional context toggle (DB column name)
     shared_context?: string; // Additional context text (DB column name)
     evaluation_prompt?: string; // Custom evaluation prompt template
+    authoring_turns_input?: AuthoringTurn[];
     feedback_focus?: FeedbackFocusArea[] | null; // Teacher feedback-focus areas (title + description)
     experience_rating_enabled?: boolean; // Whether to ask students to rate their experience
     experience_rating_required?: boolean; // Whether the experience rating is required
@@ -276,6 +278,7 @@ export async function createAssignment(
       shared_context_enabled: assignment.shared_context_enabled ?? false,
       shared_context: assignment.shared_context ?? null,
       evaluation_prompt: assignment.evaluation_prompt ?? null,
+      ...(assignment.authoring_turns_input?.length ? { authoring_turns_input: assignment.authoring_turns_input } : {}),
       feedback_focus: assignment.feedback_focus ?? null,
       experience_rating_enabled: assignment.experience_rating_enabled ?? false,
       experience_rating_required: assignment.experience_rating_required ?? false,
@@ -349,6 +352,7 @@ export async function updateAssignment(
     shared_context_enabled?: boolean; // Additional context toggle (DB column name)
     shared_context?: string; // Additional context text (DB column name)
     evaluation_prompt?: string; // Custom evaluation prompt template
+    authoring_turns_input?: AuthoringTurn[];
     feedback_focus?: FeedbackFocusArea[] | null; // Teacher feedback-focus areas (title + description)
     experience_rating_enabled?: boolean; // Whether to ask students to rate their experience
     experience_rating_required?: boolean; // Whether the experience rating is required
@@ -394,6 +398,7 @@ export async function updateAssignment(
     shared_context_enabled: assignment.shared_context_enabled ?? false,
     shared_context: assignment.shared_context ?? null,
     evaluation_prompt: assignment.evaluation_prompt ?? null,
+    ...(assignment.authoring_turns_input?.length ? { authoring_turns_input: assignment.authoring_turns_input } : {}),
     feedback_focus: assignment.feedback_focus ?? null,
     experience_rating_enabled: assignment.experience_rating_enabled ?? false,
     experience_rating_required: assignment.experience_rating_required ?? false,

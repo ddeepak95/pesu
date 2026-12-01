@@ -390,6 +390,12 @@ export const CATALOG_FUNCTIONS: AppFunctionCatalogEntry[] = [
         consumers: ["Dynamic question flows"],
       },
       {
+        key: "activity_authoring",
+        label: "Magic Create with AI",
+        description: "Generate and refine teacher activities.",
+        consumers: ["Assignment editor"],
+      },
+      {
         key: "rubric_generation",
         label: "Rubric generation",
         description:

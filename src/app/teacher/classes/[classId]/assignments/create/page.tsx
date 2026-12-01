@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useTrackedRouter } from "@/hooks/useTrackedRouter";
 import PageLayout from "@/components/PageLayout";
@@ -8,15 +8,15 @@ import BackButton from "@/components/ui/back-button";
 import AssignmentForm from "@/components/Teacher/Assignments/AssignmentForm";
 import { useAuth } from "@/contexts/AuthContext";
 import { createAssignment, updateAssignment } from "@/lib/queries/assignments";
-import { getClassByClassId } from "@/lib/queries/classes";
+import { useClassData } from "@/hooks/swr/useClasses";
 import {
   createContentItem,
   updateContentItemStatusByRef,
 } from "@/lib/queries/contentItems";
 import type { AssignmentFormSubmitData } from "@/components/Teacher/Assignments/AssignmentForm";
 import type { Assignment } from "@/types/assignment";
-import { getClassGroups } from "@/lib/queries/groups";
-import type { ClassLanguageConfig } from "@/types/class";
+import { useClassGroups } from "@/hooks/swr/useGroups";
+
 import { saveAssignmentDocuments } from "@/lib/classDocuments/attachments";
 import { DOCUMENT_GUIDED_TEMPLATE_ID } from "@/lib/activityTypes/templates";
 
@@ -27,69 +27,24 @@ export default function CreateAssignmentPage() {
   const { user } = useAuth();
   const classId = params.classId as string;
 
-  const [error, setError] = useState<string | null>(null);
-  const [classDbId, setClassDbId] = useState<string | null>(null);
-  const [classGroupId, setClassGroupId] = useState<string | null>(null);
+  const classQuery = useClassData(classId);
+  const classDbId = classQuery.data?.id ?? null;
+  const requestedGroup = searchParams.get("groupId");
+  const groups = useClassGroups(requestedGroup ? null : classDbId);
+  const classGroupId = requestedGroup || groups.data?.[0]?.id || null;
+  const classLanguage = classQuery.data?.preferred_language ?? "en";
+  const classLanguageConfig = classQuery.data?.language_config ?? null;
   // DB id of the draft created by "Save and Preview"; reused so repeat previews
   // update the same draft instead of creating duplicates.
   const [previewAssignmentDbId, setPreviewAssignmentDbId] = useState<
     string | null
   >(null);
-  const [classLanguage, setClassLanguage] = useState<string>("en");
-  const [classLanguageConfig, setClassLanguageConfig] =
-    useState<ClassLanguageConfig | null>(null);
-  const [loadingClass, setLoadingClass] = useState(true);
-
   const backToContentHref = useMemo(() => {
     const groupId = searchParams.get("groupId");
     return groupId
       ? `/teacher/classes/${classId}?tab=content&groupId=${groupId}`
       : `/teacher/classes/${classId}?tab=content`;
   }, [classId, searchParams]);
-
-  // Fetch the class to get the database ID and preferred language
-  useEffect(() => {
-    const fetchClass = async () => {
-      try {
-        const classData = await getClassByClassId(classId);
-        if (classData) {
-          setClassDbId(classData.id);
-          setClassLanguage(classData.preferred_language);
-          setClassLanguageConfig(classData.language_config ?? null);
-        } else {
-          setError("Class not found");
-        }
-      } catch (err) {
-        console.error("Error fetching class:", err);
-        setError("Failed to load class");
-      } finally {
-        setLoadingClass(false);
-      }
-    };
-
-    if (classId) {
-      fetchClass();
-    }
-  }, [classId]);
-
-  useEffect(() => {
-    const initGroup = async () => {
-      if (!classDbId) return;
-      const fromUrl = searchParams.get("groupId");
-      if (fromUrl) {
-        setClassGroupId(fromUrl);
-        return;
-      }
-      try {
-        const groups = await getClassGroups(classDbId);
-        setClassGroupId(groups[0]?.id ?? null);
-      } catch (err) {
-        console.error("Error loading class groups:", err);
-        setClassGroupId(null);
-      }
-    };
-    initGroup();
-  }, [classDbId, searchParams]);
 
   const handleSubmit = async (data: AssignmentFormSubmitData) => {
     if (!user) {
@@ -117,7 +72,7 @@ export default function CreateAssignmentPage() {
         class_id: classDbId,
         type: "formative_assignment",
         ref_id: previewAssignmentDbId,
-        status: updated.status,
+        status,
       });
       return;
     }
@@ -172,6 +127,7 @@ export default function CreateAssignmentPage() {
     shared_context_enabled: data.sharedContextEnabled ?? false,
     shared_context: data.sharedContext,
     evaluation_prompt: data.evaluationPrompt,
+    authoring_turns_input: data.authoringTurns,
     feedback_focus: data.feedbackFocus?.length ? data.feedbackFocus : null,
     experience_rating_enabled: data.experienceRatingEnabled ?? false,
     experience_rating_required: data.experienceRatingRequired ?? false,
@@ -235,33 +191,16 @@ export default function CreateAssignmentPage() {
     return assignment;
   };
 
-  if (loadingClass) {
-    return (
-      <PageLayout>
-        <div className="text-center">
-          <p className="text-muted-foreground">Loading...</p>
-        </div>
-      </PageLayout>
-    );
+  if (classQuery.isLoading || groups.isLoading) return <PageLayout>{null}</PageLayout>;
+  if (!classDbId || !classGroupId || classQuery.error || groups.error) {
+    return <PageLayout><p role="alert">Could not load the class or its content group.</p></PageLayout>;
   }
-
-  if (error && (!classDbId || !classGroupId)) {
-    return (
-      <PageLayout>
-        <div className="text-center">
-          <p className="text-destructive">{error}</p>
-        </div>
-      </PageLayout>
-    );
-  }
-
   return (
     <PageLayout>
       <div>
         <div className="mb-4">
           <BackButton />
         </div>
-        <h1 className="text-3xl font-bold mb-8">Create Activity</h1>
         <AssignmentForm
           mode="create"
           classId={classId}

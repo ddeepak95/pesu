@@ -210,6 +210,7 @@ export default function EditAssignmentPage() {
     shared_context_enabled: data.sharedContextEnabled ?? false,
     shared_context: data.sharedContext,
     evaluation_prompt: data.evaluationPrompt,
+    authoring_turns_input: data.authoringTurns,
     feedback_focus: data.feedbackFocus?.length ? data.feedbackFocus : null,
     experience_rating_enabled: data.experienceRatingEnabled ?? false,
     experience_rating_required: data.experienceRatingRequired ?? false,
@@ -275,6 +276,7 @@ export default function EditAssignmentPage() {
           classId={classId}
           classDbId={assignmentClassId}
           assignmentId={assignmentId}
+          authoringAssignmentId={assignmentDbId}
           initialTitle={title}
           initialQuestions={questions}
           initialLanguage={preferredLanguage}

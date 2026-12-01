@@ -2,6 +2,10 @@
 import { ContentEditorTabs } from "@/components/Shared/ContentEditorTabs";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isKnownLocale } from "@/lib/locales";
+import { MagicCreate } from "./MagicCreate";
+import { applyQuestionChanges, type AuthoringTurn, type AuthoringChanges } from "@/lib/activityAuthoring";
+import { useActivityAuthoringHistory } from "@/hooks/swr/useActivityAuthoringHistory";
 import Link from "next/link";
 import { useTrackedRouter } from "@/hooks/useTrackedRouter";
 import MarkdownEditor from "@/components/Shared/MarkdownEditor";
@@ -202,6 +206,7 @@ interface AssignmentFormProps {
    */
   classLanguageConfig?: ClassLanguageConfig | null;
   assignmentId?: string;
+  authoringAssignmentId?: string | null;
   initialTitle?: string;
   initialQuestions?: Question[];
   initialLanguage?: string;
@@ -291,6 +296,7 @@ export interface AssignmentFormSubmitData {
   dynamicQuestionsEnabled?: boolean;
   dynamicGenerationPrompt?: string | null;
   documentIds: string[];
+  authoringTurns?: AuthoringTurn[];
 }
 
 export default function AssignmentForm({
@@ -299,6 +305,7 @@ export default function AssignmentForm({
   classId,
   classDbId = null,
   classLanguageConfig = null,
+  authoringAssignmentId,
   assignmentId: _assignmentId,
   initialTitle = "",
   initialQuestions = [
@@ -356,6 +363,11 @@ export default function AssignmentForm({
 }: AssignmentFormProps) {
   const router = useTrackedRouter();
   const { user } = useAuth();
+  const [authoringPending, setAuthoringPending] = useState(false);
+  const [newTurns, setNewTurns] = useState<AuthoringTurn[]>([]);
+  const history = useActivityAuthoringHistory(initialIsDraft ? authoringAssignmentId : null, user?.id);
+  const savedTurns = history.data ?? [];
+  const turns = [...savedTurns, ...newTurns.filter(t => !savedTurns.some(s => s.id === t.id))];
   const [title, setTitle] = useState(initialTitle);
   const [documentIds, setDocumentIds] = useState<string[]>(initialDocumentIds);
   const [questions, setQuestions] = useState<Question[]>(() =>
@@ -532,7 +544,7 @@ export default function AssignmentForm({
   // Whether the class's chat model supports direct audio input — gates the
   // "direct audio input" toggle below. Only relevant in multimodal mode.
   const audioInputSupportQuery = useAudioInputSupport(
-    currentAssessmentMode === "multimodal" ? classDbId : null,
+    currentAssessmentMode === "multimodal" || mode === "create" || initialIsDraft ? classDbId : null,
   );
 
   const [maxAttempts, setMaxAttempts] = useState(initialMaxAttempts);
@@ -996,21 +1008,23 @@ export default function AssignmentForm({
    * `error`) when invalid, or null when the form is good to save. Shared by
    * Save / Save as Draft and Save and Preview so they can't drift.
    */
-  const validate = (): string | null => {
-    if (!title.trim()) {
+  const validate = (candidate = {
+    title, questions, sharedContext, sharedContextEnabled, fileSubmissionEnabled, fileAllowedTypes,
+  }): string | null => {
+    if (!candidate.title.trim()) {
       return "Assignment title is required";
     }
 
-    if (sharedContextEnabled && !sharedContext.trim()) {
+    if (candidate.sharedContextEnabled && !candidate.sharedContext.trim()) {
       return "Additional context text is required when additional context is enabled";
     }
 
-    if (fileSubmissionEnabled && fileAllowedTypes.length === 0) {
+    if (candidate.fileSubmissionEnabled && candidate.fileAllowedTypes.length === 0) {
       return "Select at least one acceptable file type.";
     }
 
-    for (let i = 0; i < questions.length; i++) {
-      const question = questions[i];
+    for (let i = 0; i < candidate.questions.length; i++) {
+      const question = candidate.questions[i];
 
       if (!teacherPromptOrFocus(question).trim()) {
         return `Question ${i + 1}: ${question.dynamic_prompt ? "Guidelines for the question" : getActivityTypeLabels(activityType).question} is required`;
@@ -1067,6 +1081,7 @@ export default function AssignmentForm({
     return {
       title: title.trim(),
       documentIds,
+      authoringTurns: newTurns.length ? newTurns : undefined,
       questions: cleanedQuestions,
       totalPoints,
       preferredLanguage,
@@ -1116,8 +1131,91 @@ export default function AssignmentForm({
     };
   };
 
+  function applyAuthoringChanges(changes: AuthoringChanges) {
+    const next = applyQuestionChanges(questions, changes.questions);
+    const selected = availableTemplates.find(t => t.id === (changes.templateId ?? activityTemplateId));
+    if (!selected) throw new Error("Choose an available activity template and retry.");
+    const s = changes.settings ?? {};
+    const files = s.fileAllowedTypes && orderFileSubmissionExtensions(s.fileAllowedTypes);
+    if (files && files.length !== s.fileAllowedTypes?.length) throw new Error("Unsupported submission file type.");
+    const nextFileTypes = files ?? (fileAllowedTypes.length ? fileAllowedTypes : [...DEFAULT_FILE_SUBMISSION_ALLOWED_TYPES]);
+    const nextContextEnabled = s.sharedContext?.trim() ? true : (s.sharedContextEnabled ?? sharedContextEnabled);
+    const invalid = validate({
+      title: s.title ?? title, questions: next,
+      sharedContextEnabled: nextContextEnabled,
+      sharedContext: s.sharedContext ?? sharedContext,
+      fileSubmissionEnabled: s.fileSubmissionEnabled ?? fileSubmissionEnabled,
+      fileAllowedTypes: nextFileTypes,
+    });
+    if (invalid) throw new Error(invalid);
+    const tutor = s.tutor;
+    if (tutor?.inputModes?.includes("audio") && !audioInputSupportQuery.data?.audioInputAvailable)
+      throw new Error("Voice input is unavailable for this class.");
+    if (tutor?.audioDelivery === "direct" && (!audioInputSupportQuery.data?.audioInputSupported || selected.id === DOCUMENT_GUIDED_TEMPLATE_ID))
+      throw new Error("Direct audio input is unavailable for this activity.");
+    if (tutor?.supportLanguage && (!isKnownLocale(tutor.supportLanguage) || (supportedLocales?.length && !supportedLocales.includes(tutor.supportLanguage))))
+      throw new Error("The requested support language is unavailable.");
+    if (s.responderFields?.some(f => f.type === "select" && !f.options?.length))
+      throw new Error("Each multiple-choice responder field needs options.");
+    if (selected.id !== activityTemplateId) handleTemplateChange(selected.id);
+    if (s.assessmentMode != null) {
+      setAssessmentMode(s.assessmentMode);
+      if (selected.id !== activityTemplateId) {
+        const def = selected.definition;
+        setBotPromptConfig(applyClassLang(withActivityTypeMultimodalDefaults({
+          system_prompt: def.systemPrompt, conversation_start: def.conversationStart,
+        }, def.defaults?.multimodal, s.assessmentMode), s.assessmentMode));
+      }
+    }
+    if (tutor) setBotPromptConfig(prev => {
+      const actions = prev.multimodal_actions;
+      const language = actions?.languageSupport;
+      const interaction = prev.multimodal_interaction;
+      return {
+        ...prev,
+        multimodal_actions: {
+          ...actions,
+          languageSupport: { enabled: tutor.supportEnabled ?? language?.enabled,
+            locked: tutor.supportLocked ?? language?.locked, defaultLanguage: tutor.supportLanguage ?? language?.defaultLanguage },
+        },
+        multimodal_interaction: {
+          ...interaction,
+          input: { ...interaction?.input, modes: tutor.inputModes ?? interaction?.input?.modes,
+            audioDelivery: tutor.audioDelivery ?? interaction?.input?.audioDelivery },
+          output: { ...interaction?.output, speechMode: tutor.speechMode ?? interaction?.output?.speechMode },
+        },
+      };
+    });
+    if (s.responderFields) setResponderFieldsConfig(s.responderFields);
+    if (files || s.fileSubmissionEnabled) setFileAllowedTypes(nextFileTypes);
+    setIntegritySettings(prev => ({ allowCopyPaste: s.allowCopyPaste ?? prev.allowCopyPaste,
+      tabSwitchPolicy: s.tabSwitchPolicy ?? prev.tabSwitchPolicy, tabSwitchMaxLeaves: s.tabSwitchMaxLeaves ?? prev.tabSwitchMaxLeaves }));
+    if (s.title != null) setTitle(s.title);
+    if (s.studentInstructions != null) setStudentInstructions(s.studentInstructions);
+    if (s.preferredLanguage != null) setPreferredLanguage(s.preferredLanguage);
+    if (s.maxAttempts != null) setMaxAttempts(s.maxAttempts);
+    if (s.starScale != null) setStarScale(s.starScale);
+    if (s.sharedContext != null) setSharedContext(s.sharedContext);
+    if (s.fileInstructions != null) setFileInstructions(s.fileInstructions);
+    if (s.isPublic != null) setIsPublic(s.isPublic);
+    if (s.lockLanguage != null) setLockLanguage(s.lockLanguage);
+    if (s.showRubric != null) setShowRubric(s.showRubric);
+    if (s.showRubricPoints != null) setShowRubricPoints(s.showRubricPoints);
+    if (s.requireAllAttempts != null) setRequireAllAttempts(s.requireAllAttempts);
+    if (s.useStarDisplay != null) setUseStarDisplay(s.useStarDisplay);
+    if (s.experienceRatingEnabled != null) setExperienceRatingEnabled(s.experienceRatingEnabled);
+    if (s.experienceRatingRequired != null) setExperienceRatingRequired(s.experienceRatingRequired);
+    if (s.feedbackRequiresApproval != null) setFeedbackRequiresApproval(s.feedbackRequiresApproval);
+    if (s.batchGradeRelease != null) setBatchGradeRelease(s.batchGradeRelease);
+    setSharedContextEnabled(nextContextEnabled);
+    if (s.fileSubmissionEnabled != null) setFileSubmissionEnabled(s.fileSubmissionEnabled);
+    if (s.fileAllowMultiple != null) setFileAllowMultiple(s.fileAllowMultiple);
+    setQuestions(next);
+  }
+
   const handleSubmit = async (e: React.FormEvent, draft: boolean = false) => {
     e.preventDefault();
+    if (authoringPending) return;
     setError(null);
 
     const validationError = validate();
@@ -1135,6 +1233,7 @@ export default function AssignmentForm({
     try {
       await onSubmit?.(buildSubmitData(draft));
 
+      if (authoringAssignmentId && newTurns.length) void history.mutate();
       // Navigate based on mode
       if (mode === "edit") {
         showSuccessToast("Assignment updated successfully");
@@ -1176,6 +1275,7 @@ export default function AssignmentForm({
       const saved = await onSaveForPreview(
         buildSubmitData(mode === "create" ? true : initialIsDraft),
       );
+      if (authoringAssignmentId && newTurns.length) void history.mutate();
       setPreviewAssignment(saved);
       setPreviewOpen(true);
     } catch (err) {
@@ -1196,6 +1296,7 @@ export default function AssignmentForm({
 
   const handleSaveAndPreview = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (authoringPending) return;
     setError(null);
 
     const validationError = validate();
@@ -1212,8 +1313,21 @@ export default function AssignmentForm({
       ? { value: viewSection ?? "content", onValueChange: () => {} }
       : { defaultValue: "content" as const };
 
+  const magicCreate = classDbId && (mode === "create" || (mode === "edit" && initialIsDraft)) && (
+    <MagicCreate classId={classDbId} getForm={() => ({ ...buildSubmitData(true), authoringTurns: undefined, sharedContext, questions, audioCapabilities: audioInputSupportQuery.data, supportedLocales })}
+      pending={authoringPending} setPending={setAuthoringPending} turns={turns} disabled={loading || !templatesLoaded || (!!authoringAssignmentId && !history.data)}
+      apply={applyAuthoringChanges} append={turn => setNewTurns(prev => [...prev, turn])} />
+  );
+
   return (
     <>
+      {mode === "create" ? (
+        <header className="mb-8 flex items-center justify-between gap-3">
+          <h1 className="text-3xl font-bold">Create Activity</h1>
+          {magicCreate}
+        </header>
+      ) : magicCreate}
+      {history.error && <p role="alert" className="text-destructive">Could not load the authoring conversation. <button type="button" onClick={() => void history.mutate()}>Retry</button></p>}
       <form onSubmit={handleSubmit} className="space-y-6 pb-28">
         <ContentEditorTabs {...tabsControlProps} hideTabs={mode === "view"}>
           <TabsContent
@@ -1506,7 +1620,7 @@ export default function AssignmentForm({
           <AssignmentFormFooter
             mode={mode}
             initialIsDraft={initialIsDraft}
-            loading={loading}
+            loading={loading || authoringPending}
             error={error}
             onCancel={onCancel}
             onSaveDraft={(e) => handleSubmit(e, true)}
