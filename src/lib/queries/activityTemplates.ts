@@ -18,7 +18,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase";
-import type { TemplateDefinition } from "@/lib/activityTypes/templates";
+import { DOCUMENT_GUIDED_TEMPLATE_ID, type TemplateDefinition } from "@/lib/activityTypes/templates";
 
 export type TemplateOwnerScope = "user" | "class" | "institution" | "system";
 export type TemplateVisibility = "private" | "public";
@@ -76,6 +76,7 @@ export async function listSystemTemplates(
     .from("activity_templates")
     .select(TEMPLATE_COLUMNS)
     .eq("owner_scope", "system")
+    .neq("id", DOCUMENT_GUIDED_TEMPLATE_ID)
     .eq("status", "active")
     .order("name", { ascending: true });
 
@@ -131,6 +132,7 @@ async function listInstitutionResolvedSystemTemplates(
       .from("activity_templates")
       .select(TEMPLATE_COLUMNS)
       .eq("owner_scope", "system")
+      .neq("id", DOCUMENT_GUIDED_TEMPLATE_ID)
       .eq("status", "active"),
     listInstitutionTemplateEnablement(institutionId, supabase),
   ]);
@@ -311,6 +313,7 @@ export async function listAvailableTemplatesForClass(
   const baseQuery = supabase
     .from("activity_templates")
     .select(TEMPLATE_COLUMNS)
+    .neq("id", DOCUMENT_GUIDED_TEMPLATE_ID)
     .eq("status", "active")
     .or(baseFilters.join(","));
 

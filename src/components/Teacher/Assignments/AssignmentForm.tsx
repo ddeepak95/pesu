@@ -28,7 +28,6 @@ import SelectActivityTemplateDialog, {
 } from "@/components/Teacher/Assignments/SelectActivityTemplateDialog";
 import { MoreOptionsGeneral } from "@/components/Teacher/Assignments/MoreOptionsGeneral";
 import { SharedContextSection } from "@/components/Teacher/Assignments/SharedContextSection";
-import { ClassDocumentPicker } from "@/components/Teacher/Assignments/ClassDocumentPicker";
 import { AssignmentLanguageSection } from "@/components/Teacher/Assignments/AssignmentLanguageSection";
 import { InteractionSettingDialog } from "@/components/Teacher/Assignments/InteractionSettingDialog";
 import { CollapsibleSection } from "@/components/Teacher/Assignments/CollapsibleSection";
@@ -356,7 +355,7 @@ export default function AssignmentForm({
   initialFileSubmissionConfig = null,
   initialDynamicGenerationPrompt,
   initialIsDraft = false,
-  initialDocumentIds = [],
+  initialDocumentIds: documentIds = [],
   onSubmit,
   onSaveForPreview,
   onCancel,
@@ -369,7 +368,6 @@ export default function AssignmentForm({
   const savedTurns = history.data ?? [];
   const turns = [...savedTurns, ...newTurns.filter(t => !savedTurns.some(s => s.id === t.id))];
   const [title, setTitle] = useState(initialTitle);
-  const [documentIds, setDocumentIds] = useState<string[]>(initialDocumentIds);
   const [questions, setQuestions] = useState<Question[]>(() =>
     ensureQuestionIds(initialQuestions),
   );
@@ -1321,12 +1319,14 @@ export default function AssignmentForm({
 
   return (
     <>
-      {mode === "create" ? (
-        <header className="mb-8 flex items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold">Create Activity</h1>
+      {mode !== "view" && (
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-bold">
+            {mode === "edit" ? "Edit Activity" : "Create Activity"}
+          </h1>
           {magicCreate}
         </header>
-      ) : magicCreate}
+      )}
       {history.error && <p role="alert" className="text-destructive">Could not load the authoring conversation. <button type="button" onClick={() => void history.mutate()}>Retry</button></p>}
       <form onSubmit={handleSubmit} className="space-y-6 pb-28">
         <ContentEditorTabs {...tabsControlProps} hideTabs={mode === "view"}>
@@ -1510,7 +1510,6 @@ export default function AssignmentForm({
               loading={effectiveDisabled}
             />
 
-            {mode !== "view" && <ClassDocumentPicker classId={classId} classDbId={classDbId} selected={documentIds} onChange={setDocumentIds} disabled={effectiveDisabled} />}
 
             <div className="space-y-4">
               {questions.map((question, index) => (
