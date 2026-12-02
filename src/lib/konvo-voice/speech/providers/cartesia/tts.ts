@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getProviderLanguageCodeForKonvo } from "@/lib/konvo-voice/konvoLocaleCapabilitiesHelpers";
+import { cartesiaTtsLanguage } from "./ttsLanguage";
 import type { SynthesizeInput, TtsProvider } from "../../types";
 import { CARTESIA_API_BASE, cartesiaHeaders } from "./client";
 
@@ -13,12 +13,10 @@ async function requestTtsBytes(input: SynthesizeInput): Promise<Buffer> {
     throw new Error("Cartesia TTS requires a voice id.");
   }
 
-  const model = input.apiModelId ?? "sonic-3.5";
-  const language = input.language
-    ? getProviderLanguageCodeForKonvo(input.language)
-    : "en";
+  const model = input.apiModelId ?? "sonic-3.6";
+  const language = cartesiaTtsLanguage(input.language ?? "en");
   console.log(
-    `[konvo-voice/tts] provider=cartesia model=${model} locale=${input.language ?? ""} language=${language} voiceId=${voiceId} textLen=${input.text.length}`,
+    `[konvo-voice/tts] provider=cartesia model=${model} locale=${input.language ?? ""} language=${language.locale ?? language.language} voiceId=${voiceId} textLen=${input.text.length}`,
   );
 
   const response = await fetch(`${CARTESIA_API_BASE}/tts/bytes`, {
@@ -31,7 +29,7 @@ async function requestTtsBytes(input: SynthesizeInput): Promise<Buffer> {
       model_id: model,
       transcript: input.text,
       voice: { mode: "id", id: voiceId },
-      language,
+      ...language,
       ...(input.contextId ? { context_id: input.contextId } : {}),
       ...(typeof input.continueGeneration === "boolean"
         ? { continue: input.continueGeneration }

@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "crypto";
 import WebSocket from "ws";
-import { getProviderLanguageCodeForKonvo } from "@/lib/konvo-voice/konvoLocaleCapabilitiesHelpers";
+import { cartesiaTtsLanguage } from "./ttsLanguage";
 import { CARTESIA_API_VERSION, cartesiaHeaders, getCartesiaApiKey } from "./client";
 import { CARTESIA_TTS_SAMPLE_RATE } from "./tts";
 
@@ -52,7 +52,7 @@ export class CartesiaTtsContinuationSession {
 
   private ws: WebSocket | null = null;
   private readonly config: CartesiaTtsContinuationConfig;
-  private readonly languageCode: string;
+  private readonly language: ReturnType<typeof cartesiaTtsLanguage>;
   private closed = false;
   private cancelled = false;
 
@@ -60,7 +60,7 @@ export class CartesiaTtsContinuationSession {
     this.config = config;
     this.contextId = config.contextId ?? randomUUID();
     this.sampleRate = config.sampleRate ?? CARTESIA_TTS_SAMPLE_RATE;
-    this.languageCode = getProviderLanguageCodeForKonvo(config.language);
+    this.language = cartesiaTtsLanguage(config.language);
   }
 
   static async open(
@@ -114,7 +114,7 @@ export class CartesiaTtsContinuationSession {
           encoding: "pcm_s16le",
           sample_rate: this.sampleRate,
         },
-        language: this.languageCode,
+        ...this.language,
         context_id: this.contextId,
         continue: continueGeneration,
         max_buffer_delay_ms: this.config.maxBufferDelayMs ?? 500,

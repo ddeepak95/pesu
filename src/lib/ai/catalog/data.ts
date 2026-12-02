@@ -301,15 +301,16 @@ export const CATALOG_MODELS: ModelCatalogEntry[] = [
     ),
   },
   {
+    // Saved class and institution bindings reference this catalog ID.
     id: "cartesia-sonic-3-5",
     providerId: "cartesia",
-    label: "Cartesia Sonic 3.5",
+    label: "Cartesia Sonic 3.6",
     modelClass: "speech",
     tasks: ["text_to_speech"],
     io: { inputs: ["text"], outputs: ["audio"] },
     status: "available",
     apiSurface: "synthesize",
-    apiModelId: "sonic-3.5",
+    apiModelId: "sonic-3.6",
     supportedLanguageCodes: buildCatalogLocaleCodesFromCapabilities(
       "cartesia-sonic-3-5",
       "text_to_speech",
