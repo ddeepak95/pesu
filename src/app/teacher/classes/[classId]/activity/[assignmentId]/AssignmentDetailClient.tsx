@@ -144,7 +144,7 @@ export default function AssignmentDetailClient({
     current.set("tab", value);
     current.delete("id");
     router.replace(
-      `/teacher/classes/${classId}/assignments/${assignmentId}?${current.toString()}`,
+      `/teacher/classes/${classId}/activity/${assignmentId}?${current.toString()}`,
       { scroll: false },
     );
   };
@@ -195,7 +195,7 @@ export default function AssignmentDetailClient({
     q.set("tab", "submissions");
     q.set("id", id);
     router.push(
-      `/teacher/classes/${classId}/assignments/${assignmentId}?${q.toString()}`,
+      `/teacher/classes/${classId}/activity/${assignmentId}?${q.toString()}`,
     );
   };
 
@@ -208,7 +208,7 @@ export default function AssignmentDetailClient({
     window.history.replaceState(
       null,
       "",
-      `/teacher/classes/${classId}/assignments/${assignmentId}?${q.toString()}`,
+      `/teacher/classes/${classId}/activity/${assignmentId}?${q.toString()}`,
     );
   };
 
@@ -245,7 +245,7 @@ export default function AssignmentDetailClient({
   const handleEdit = () => {
     const qs = searchParams.toString();
     router.push(
-      `/teacher/classes/${classId}/assignments/${assignmentId}/edit${
+      `/teacher/classes/${classId}/activity/${assignmentId}/edit${
         qs ? `?${qs}` : ""
       }`,
     );

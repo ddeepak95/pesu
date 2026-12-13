@@ -54,7 +54,7 @@ export default function Assignments({ classData }: AssignmentsProps) {
 
   const handleEdit = (assignment: Assignment) => {
     router.push(
-      `/teacher/classes/${classData.class_id}/assignments/${assignment.assignment_id}/edit`
+      `/teacher/classes/${classData.class_id}/activity/${assignment.assignment_id}/edit`
     );
   };
 
@@ -64,12 +64,12 @@ export default function Assignments({ classData }: AssignmentsProps) {
   };
 
   const handleCreateAssignment = () => {
-    router.push(`/teacher/classes/${classData.class_id}/assignments/create`);
+    router.push(`/teacher/classes/${classData.class_id}/activity/create`);
   };
 
   const handleAssignmentClick = (assignment: Assignment) => {
     router.push(
-      `/teacher/classes/${classData.class_id}/assignments/${assignment.assignment_id}`
+      `/teacher/classes/${classData.class_id}/activity/${assignment.assignment_id}`
     );
   };
 

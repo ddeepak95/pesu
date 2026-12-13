@@ -31,7 +31,7 @@ export function buildTeacherSubmissionsUrl(
   classId: string,
   assignmentId: string
 ): string {
-  return `/teacher/classes/${classId}/assignments/${assignmentId}/submissions`;
+  return `/teacher/classes/${classId}/activity/${assignmentId}?tab=submissions`;
 }
 
 export function buildTeacherSubmissionDetailUrl(
@@ -39,5 +39,5 @@ export function buildTeacherSubmissionDetailUrl(
   assignmentId: string,
   submissionId: string
 ): string {
-  return `/teacher/classes/${classId}/assignments/${assignmentId}/submissions?id=${submissionId}`;
+  return `/teacher/classes/${classId}/activity/${assignmentId}?tab=submissions&id=${submissionId}`;
 }

@@ -289,7 +289,7 @@ export default function Content({
     if (item.type === "formative_assignment") {
       const a = assignmentById[item.ref_id];
       if (a) {
-        return `/teacher/classes/${classData.class_id}/assignments/${a.assignment_id}${backQs}`;
+        return `/teacher/classes/${classData.class_id}/activity/${a.assignment_id}${backQs}`;
       }
     }
 
@@ -349,7 +349,7 @@ export default function Content({
       const a = assignmentById[item.ref_id];
       if (a) {
         router.push(
-          `/teacher/classes/${classData.class_id}/assignments/${a.assignment_id}/edit${backQs}`,
+          `/teacher/classes/${classData.class_id}/activity/${a.assignment_id}/edit${backQs}`,
         );
         return;
       }
@@ -482,8 +482,8 @@ export default function Content({
       if (assignment) {
         setSelectedShare({
           contentLabel: "Assignment",
-          publicPath: `/assignment/${assignment.assignment_id}`,
-          classroomPath: `/student/classes/${classData.class_id}/assignments/${assignment.assignment_id}`,
+          publicPath: `/activity/${assignment.assignment_id}`,
+          classroomPath: `/student/classes/${classData.class_id}/activity/${assignment.assignment_id}`,
           isPublic: assignment.is_public,
         });
         setShareDialogOpen(true);

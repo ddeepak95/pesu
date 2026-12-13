@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { StickyFooter } from "@/components/ui/sticky-footer";
 
 interface ContentFormFooterProps {
+  activityActions?: { magic: React.ReactNode };
   primaryText?: string;
   disabled?: boolean;
   mode: "create" | "edit";
@@ -46,6 +47,7 @@ function primaryLabel(
  * `type="submit"` (native submit fires the form's handler with `draft=false`).
  */
 export function ContentFormFooter({
+  activityActions,
   primaryText,
   disabled,
   mode,
@@ -56,12 +58,25 @@ export function ContentFormFooter({
   onSaveDraft,
   onSaveAndPreview,
 }: ContentFormFooterProps) {
+  const previewButton = onSaveAndPreview && (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={onSaveAndPreview}
+      disabled={loading || disabled}
+    >
+      {activityActions ? "Preview" : "Save and Preview"}
+    </Button>
+  );
+
   return (
     <StickyFooter>
       {error && (
         <p className="mb-2 text-center text-sm text-destructive">{error}</p>
       )}
       <div className="flex flex-wrap justify-center gap-3">
+        {activityActions?.magic}
+        {activityActions && previewButton}
         {onCancel && (
           <Button
             type="button"
@@ -72,23 +87,14 @@ export function ContentFormFooter({
             Cancel
           </Button>
         )}
-        {onSaveAndPreview && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onSaveAndPreview}
-            disabled={loading || disabled}
-          >
-            Save and Preview
-          </Button>
-        )}
+        {!activityActions && previewButton}
         <Button
           type="button"
           variant="outline"
           onClick={onSaveDraft}
           disabled={loading || disabled}
         >
-          {loading ? "Saving..." : "Save as Draft"}
+          {loading ? "Saving..." : activityActions ? "Save Draft" : "Save as Draft"}
         </Button>
         <Button type="submit" disabled={loading || disabled}>
           {primaryText

@@ -8,5 +8,5 @@ export function AssignmentLinkShare({ assignmentId, classId, ...props }: {
   classId: string;
   isPublic: boolean;
 }) {
-  return <ContentLinkShare {...props} publicPath={`/assignment/${assignmentId}`} classroomPath={`/student/classes/${classId}/assignments/${assignmentId}`} />;
+  return <ContentLinkShare {...props} publicPath={`/activity/${assignmentId}`} classroomPath={`/student/classes/${classId}/activity/${assignmentId}`} />;
 }

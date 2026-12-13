@@ -188,7 +188,7 @@ export type ContentTypeId = (typeof CONTENT_TYPE_OPTIONS)[number]["value"];
 /** Content type id → create-route URL segment (`/teacher/classes/:id/<segment>/create`). */
 export const CONTENT_TYPE_SEGMENTS: Record<ContentTypeId, string> = {
   chatbot: "chatbots",
-  formative_assignment: "assignments",
+  formative_assignment: "activity",
   learning_content: "learning-content",
   quiz: "quizzes",
   survey: "surveys",

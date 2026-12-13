@@ -114,7 +114,7 @@ export function useNextContentItem(
 
     if (nextItem.type === "formative_assignment") {
       const a = assignmentById[nextItem.ref_id];
-      if (a) return `/student/classes/${classId}/assignments/${a.assignment_id}`;
+      if (a) return `/student/classes/${classId}/activity/${a.assignment_id}`;
     } else if (nextItem.type === "learning_content") {
       const lc = learningContentById[nextItem.ref_id];
       if (lc) return `/student/classes/${classId}/learning-content/${lc.learning_content_id}`;

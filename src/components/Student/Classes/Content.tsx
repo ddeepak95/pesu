@@ -202,7 +202,7 @@ export default function Content({ classData }: ContentProps) {
       if (a) {
         emitOpen("assignment", a.assignment_id, section);
         router.push(
-          `/student/classes/${classData.class_id}/assignments/${a.assignment_id}`
+          `/student/classes/${classData.class_id}/activity/${a.assignment_id}`
         );
         return;
       }

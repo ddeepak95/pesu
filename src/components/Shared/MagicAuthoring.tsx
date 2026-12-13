@@ -46,8 +46,7 @@ export function MagicAuthoring<Changes>({
   generateChanges,
 }: MagicAuthoringProps<Changes>) {
   const isRevision = mode === "edit" || turns.length > 0;
-  const title =
-    subject === "template" ? "Magic Edit with AI" : "Magic Create with AI";
+  const title = "Magic Edit with AI";
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState("");

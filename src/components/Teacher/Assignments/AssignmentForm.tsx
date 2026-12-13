@@ -1307,7 +1307,6 @@ export default function AssignmentForm({
           <h1 className="text-3xl font-bold">
             {mode === "edit" ? "Edit Activity" : "Create Activity"}
           </h1>
-          {magicCreate}
         </header>
       )}
       {history.error && <p role="alert" className="text-destructive">Could not load the authoring conversation. <button type="button" onClick={() => void history.mutate()}>Retry</button></p>}
@@ -1616,6 +1615,7 @@ export default function AssignmentForm({
 
         {mode !== "view" && (
           <AssignmentFormFooter
+            activityActions={{ magic: magicCreate }}
             mode={mode}
             initialIsDraft={initialIsDraft}
             loading={loading || authoringPending}
