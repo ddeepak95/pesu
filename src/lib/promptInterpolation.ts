@@ -87,14 +87,10 @@ export function interpolatePrompt(
   );
 
   // Step 2: Replace {{variable}} placeholders
-  for (const [key, value] of Object.entries(merged)) {
-    if (value !== undefined && value !== null) {
-      result = result.replace(
-        new RegExp(`\\{\\{${key}\\}\\}`, "g"),
-        String(value)
-      );
-    }
-  }
+  result = result.replace(/\{\{(\w+)\}\}/g, (placeholder, key: string) => {
+    const value = Object.hasOwn(merged, key) ? merged[key as keyof InterpolationContext] : undefined;
+    return value == null ? placeholder : String(value);
+  });
 
   // Step 3: collapse blank-line runs left behind by resolved {{#if}} blocks.
   // A block's own boundary newlines (right after {{#if}}, right before

@@ -11,7 +11,7 @@ import type { MeteredTextModel } from "@/lib/ai/gateway";
 import { supportedLanguages } from "@/utils/supportedLanguages";
 import {
   appendFeedbackFocusBlock,
-  buildDefaultEvaluationUserMessage,
+  buildEvaluationUserMessage,
 } from "./evaluationPromptText";
 import {
   feedbackDocFromText,
@@ -93,14 +93,13 @@ export async function evaluateSubmission(
   const languageName = languageNames[language] || "English";
 
   const userMessageContent = appendFeedbackFocusBlock(
-    customEvaluationPrompt ||
-      buildDefaultEvaluationUserMessage({
+    buildEvaluationUserMessage({
         questionPrompt,
         rubric,
         answerText,
         languageName,
         sharedContext,
-      }),
+      }, customEvaluationPrompt),
     feedbackFocus,
   );
 
