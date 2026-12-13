@@ -138,7 +138,7 @@ export const CATALOG_MODELS: ModelCatalogEntry[] = [
     modelClass: "foundation",
     // audio_input: accepts an inline audio file part on the same
     // chat_completions/streamObject surface as text.chat_tutoring — distinct
-    // from realtime_dialogue (gemini-live-preview's separate Live API surface).
+    // from realtime_dialogue (gemini-4-live's separate Live API surface).
     tasks: ["text_generation", "audio_input"],
     io: { inputs: ["text", "audio"], outputs: ["text"] },
     status: "available",
@@ -163,14 +163,16 @@ export const CATALOG_MODELS: ModelCatalogEntry[] = [
     },
   },
   {
-    id: "gemini-live-preview",
+    id: "gemini-4-live",
     providerId: "google",
-    label: "Gemini Live",
+    label: "Gemini 4 Live",
     modelClass: "realtime",
     tasks: ["realtime_dialogue"],
     io: { inputs: ["text", "audio"], outputs: ["text", "audio"] },
-    status: "coming_soon",
+    status: "available",
     apiSurface: "live",
+    // App locales covered by the Live API's supported languages.
+    supportedLanguageCodes: ["ar", "bn", "zh", "cs", "da", "nl", "od", "en", "en-IN", "fr", "gu", "de", "el", "he", "hi", "id", "it", "kn", "ja", "ko", "ml", "mr", "pa", "pt", "ru", "es", "ta", "te", "th", "tr", "uk", "vi"],
   },
   {
     id: "gemini-transcribe-1",
@@ -481,10 +483,10 @@ export const CATALOG_FUNCTIONS: AppFunctionCatalogEntry[] = [
   },
   {
     key: "realtime_dialogue",
-    label: "Realtime dialogue",
-    description: "Low-latency voice conversations with the tutor.",
+    label: "Conversation mode",
+    description: "Choose how the tutor handles multimodal conversations.",
     requiredTasks: ["realtime_dialogue"],
-    consumers: ["Live tutor (planned)"],
-    status: "coming_soon",
+    consumers: ["Multimodal tutor"],
+    status: "available",
   },
 ];

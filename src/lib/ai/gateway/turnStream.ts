@@ -95,6 +95,7 @@ export function buildTurnSchema(
 export type TurnSchema = ReturnType<typeof buildTurnSchema>;
 
 export interface MultimodalTurnStreamOptions {
+  nativeAudio?: boolean;
   model: LanguageModelV3;
   systemPrompt: string;
   greeting?: string;
@@ -134,6 +135,8 @@ export function resolveMultimodalTurnCall(
   let system =
     systemPrompt +
     buildMultimodalDirectives({
+      nativeAudio: options.nativeAudio,
+      endInstruction: options.endConversation?.customInstruction,
       availableActions,
       languageHelpAvailable: options.languageHelpAvailable,
       primaryLanguageLabel: options.primaryLanguageLabel,

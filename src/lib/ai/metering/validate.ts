@@ -137,6 +137,7 @@ interface FunnelCallPattern {
 }
 
 const FUNNEL_CALL_PATTERNS: FunnelCallPattern[] = [
+  { key: "live.request", regex: /await runGeminiLiveTurn\(/g, description: "Gemini Live transport call" },
   { key: "decisions.request", regex: /await requestDecisions\(/g, description: "Metered Decisions transport call" },
   { key: "decisions.fetch", regex: /fetch\("https:\/\/api\.openai\.com\/v1\/decisions"/g, description: "OpenAI Decisions endpoint" },
   { key: "generateText", regex: /\bgenerateText\s*\(/g, description: "AI SDK generateText() call" },
@@ -157,6 +158,7 @@ const FUNNEL_CALL_PATTERNS: FunnelCallPattern[] = [
 
 /** File paths relative to src/lib/ai/gateway/. Update when a new call site is added. */
 const KNOWN_FUNNEL_CALL_SITES: Record<string, string[]> = {
+  "geminiLive.ts": ["live.request"],
   "decisions.ts": ["decisions.request"],
   "decisionsTransport.ts": ["decisions.fetch"],
   "chat.ts": ["generateText"],

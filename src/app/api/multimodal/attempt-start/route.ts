@@ -1,14 +1,20 @@
+import { conversationMode, GEMINI_LIVE_MODEL } from "@/lib/multimodal/conversationMode";
 import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalogConfig";
 import { NextRequest, NextResponse } from "next/server";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase-server";
 import { getClassDbIdForAssignment } from "@/lib/assignments/assignmentClassCache";
 import {
   getOrCreateCurrentAttempt,
+  type CurrentAttempt,
   upsertSubmissionQuestion,
 } from "@/lib/submissions/attempts";
 import { ensureAttemptSession } from "@/lib/submissions/attemptSessions";
 import { assertSessionCanStart, QuotaExceededError, quotaExceededResponse } from "@/lib/ai/metering/quota";
+import { AiNotConfiguredError } from "@/lib/ai/credentials/resolve";
+import { isCatalogConfiguredForClass } from "@/lib/ai/catalog/resolveRuntime";
+import { loadConversationCatalog, resolveCatalogFunctionBinding } from "@/lib/ai/catalog/buildEffectiveRuntime";
+import { DOCUMENT_GUIDED_TEMPLATE_ID } from "@/lib/activityTypes/templates";
 import { logAppEvent } from "@/lib/logging/appLog";
 import { classifyAiError } from "@/lib/ai/errors";
 
@@ -28,7 +34,7 @@ interface AttemptStartRequestBody {
  * Phase C.
  *
  * Also the single per-session quota admission point (dev-docs/ai-usage-
- * metering-phase3-plan.md D6) — assertSessionCanStart resolves every AI
+ * metering-phase3-plan.md D6) â€” assertSessionCanStart resolves every AI
  * surface the session will use and refuses to start it (no attempt/session
  * row written) if any is block-enforced and exhausted.
  */
@@ -72,7 +78,7 @@ export async function POST(request: NextRequest) {
 
     const { data: submissionRow, error: submissionError } = await supabase
       .from("submissions")
-      .select("assignment_id")
+      .select("assignment_id,is_preview")
       .eq("submission_id", submissionId)
       .single();
     if (submissionError || !submissionRow?.assignment_id) {
@@ -93,6 +99,8 @@ export async function POST(request: NextRequest) {
     }
     logContext.classId = classDbId;
 
+    const runtime = await loadConversationCatalog(classDbId);
+    const defaultMode = conversationMode(runtime.functions.realtime_dialogue);
     try {
       if (classDbId) await assertSessionCanStart({ classDbId });
     } catch (error) {
@@ -113,16 +121,58 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
+    function checkEngine(mode: string) {
+      if (mode === GEMINI_LIVE_MODEL) {
+        if (!runtime.providerApiKeys.google) throw new AiNotConfiguredError("Activate Google in AI settings to start this Live conversation.");
+      } else if (!isCatalogConfiguredForClass(runtime, resolveCatalogFunctionBinding(runtime, "text", "chat_tutoring"))) {
+        throw new AiNotConfiguredError();
+      }
+    }
+    // A resumed attempt may use a different engine from today's default.
+    // Check that engine before allocating any new attempt.
+    const preview = submissionRow.is_preview === true;
+    const attempts = supabase.from("submission_attempts");
+    const currentQuery = preview
+      ? attempts.select("conversation_mode,submission_questions!submission_attempts_submission_question_id_fkey!inner(submission_id,question_id),attempt_sessions!attempt_sessions_attempt_id_fkey!inner(id)")
+          .eq("attempt_sessions.id", sessionId)
+      : attempts.select("conversation_mode,submission_questions!submission_attempts_submission_question_id_fkey!inner(submission_id,question_id)")
+          .eq("stale", false).is("graded_at", null).is("score", null);
+    const { data: current, error: currentError } = await currentQuery
+      .eq("submission_questions.submission_id", submissionId)
+      .eq("submission_questions.question_id", questionId)
+      .limit(1).maybeSingle();
+    if (currentError) throw currentError;
+    checkEngine(current?.conversation_mode ?? defaultMode);
     const submissionQuestionId = await upsertSubmissionQuestion(supabase, {
-      submissionId,
-      questionOrder,
-      questionId,
+      submissionId, questionOrder, questionId,
     });
-    const attempt = await getOrCreateCurrentAttempt(supabase, {
-      submissionQuestionId,
-      maxScore,
-    });
-    await ensureAttemptSession(supabase, {
+    let attempt: CurrentAttempt;
+    if (preview) {
+      const { data, error } = await createServiceRoleClient().rpc("start_multimodal_preview_attempt", {
+        p_submission_question_id: submissionQuestionId,
+        p_session_id: sessionId,
+        p_max_score: maxScore,
+        p_mode: defaultMode,
+      });
+      if (error) throw error;
+      attempt = data;
+    } else {
+      attempt = await getOrCreateCurrentAttempt(supabase, { submissionQuestionId, maxScore });
+    }
+    let mode = attempt.conversation_mode;
+    if (!mode) {
+      const { data, error } = await createServiceRoleClient().from("submission_attempts")
+        .update({ conversation_mode: defaultMode }).eq("id", attempt.id)
+        .is("conversation_mode", null).select("conversation_mode").maybeSingle();
+      if (error) throw error;
+      mode = data?.conversation_mode ?? (await supabase.from("submission_attempts")
+        .select("conversation_mode").eq("id", attempt.id).single().throwOnError()).data.conversation_mode;
+    }
+    checkEngine(mode ?? defaultMode);
+    const { data: activity, error: activityError } = await supabase.from("assignments")
+      .select("activity_template_id,preview_source_id").eq("assignment_id", assignmentId).single();
+    if (activityError) throw activityError;
+    if (!preview) await ensureAttemptSession(supabase, {
       id: sessionId,
       submissionId,
       questionId,
@@ -131,6 +181,8 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
+      conversationMode: mode,
+      documentGuided: (assignmentId.startsWith("tp-") ? activity.preview_source_id : activity.activity_template_id) === DOCUMENT_GUIDED_TEMPLATE_ID,
       attemptId: attempt.id,
       attemptNumber: attempt.attempt_number,
     });

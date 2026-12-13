@@ -26,7 +26,7 @@ export interface TokenDetails {
   cachedInputTokens?: number;
   audioInputTokens?: number;
   imageInputTokens?: number;
-  /** Blended output total minus `reasoningTokens` — what actually bills at the plain `output_token` rate. */
+  /** Blended output total minus audio and reasoning tokens — what actually bills at the plain `output_token` rate. */
   textOutputTokens?: number;
   audioOutputTokens?: number;
   reasoningTokens?: number;
@@ -70,12 +70,14 @@ export function disaggregateInputTokens(
 export function disaggregateOutputTokens(
   totalOutputTokens: number | null | undefined,
   details: TokenDetails | null | undefined,
-): Pick<TokenDetails, "textOutputTokens" | "reasoningTokens"> {
+): Pick<TokenDetails, "textOutputTokens" | "audioOutputTokens" | "reasoningTokens"> {
+  const audioOutputTokens = details?.audioOutputTokens;
   const reasoningTokens = details?.reasoningTokens;
   const textOutputTokens =
-    totalOutputTokens != null ? Math.max(0, totalOutputTokens - (reasoningTokens ?? 0)) : undefined;
+    totalOutputTokens != null ? Math.max(0, totalOutputTokens - (reasoningTokens ?? 0) - (audioOutputTokens ?? 0)) : undefined;
   return {
     ...(textOutputTokens != null ? { textOutputTokens } : {}),
+    ...(audioOutputTokens != null ? { audioOutputTokens } : {}),
     ...(reasoningTokens != null ? { reasoningTokens } : {}),
   };
 }
@@ -165,6 +167,9 @@ function contributionsForUsage(usageType: UsageType, raw: RawUsageMetrics): Metr
     const outputSplit = disaggregateOutputTokens(raw.outputTokens, raw.tokenDetails);
     if (outputSplit.textOutputTokens) {
       contributions.push({ metric: "output_token", units: outputSplit.textOutputTokens });
+    }
+    if (outputSplit.audioOutputTokens) {
+      contributions.push({ metric: "audio_output_token", units: outputSplit.audioOutputTokens });
     }
     if (outputSplit.reasoningTokens) {
       contributions.push({ metric: "reasoning_token", units: outputSplit.reasoningTokens });

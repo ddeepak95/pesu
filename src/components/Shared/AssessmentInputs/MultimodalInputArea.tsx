@@ -223,6 +223,21 @@ async function tryConvertToWavBlob(blob: Blob): Promise<Blob> {
   }
 }
 
+type MultimodalAttempt = {
+  id: string;
+  number: number;
+  live: boolean;
+  documentGuided: boolean;
+};
+
+async function encodeLiveRecording(recording: Blob) {
+  const decoder = new OfflineAudioContext(1, 1, 16000);
+  const decoded = await decoder.decodeAudioData(await recording.arrayBuffer());
+  const wav = audioBufferSliceToWavBlob(decoded, 0, decoded.length);
+  // audioBufferSliceToWavBlob writes a fixed 44-byte PCM WAV header.
+  return wav.slice(44, wav.size, "audio/pcm;rate=16000");
+}
+
 export function MultimodalInputArea({
   question,
   language,
@@ -257,9 +272,18 @@ export function MultimodalInputArea({
   const messageAudioUrlsRef = React.useRef<Map<string, string>>(new Map());
   const [messageAudioAvailableIds, setMessageAudioAvailableIds] = React.useState<Set<string>>(new Set());
   const replayAudioRef = React.useRef<HTMLAudioElement | null>(null);
+  React.useEffect(() => {
+    const urls = messageAudioUrlsRef.current;
+    return () => {
+      replayAudioRef.current?.pause();
+      for (const url of urls.values()) {
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      }
+    };
+  }, []);
   const [playingMessageId, setPlayingMessageId] = React.useState<string | null>(null);
   const [isStarting, setIsStarting] = React.useState(false);
-  const [isTranscribing, setIsTranscribing] = React.useState(false);
+  const [processingRecording, setIsTranscribing] = React.useState(false);
   const [isAssistantTurnActive, setIsAssistantTurnActive] =
     React.useState(false);
   const [isThinking, setIsThinking] = React.useState(false);
@@ -272,7 +296,7 @@ export function MultimodalInputArea({
   // "Retry (n)" label). See dev-docs/ai-retry-and-failure-recovery-plan.md §5.
   const [turnRetryCount, setTurnRetryCount] = React.useState(0);
   const [micRequestPending, setMicRequestPending] = React.useState(false);
-  const [sessionChunkIndex, setSessionChunkIndex] = React.useState(0);
+  const sessionChunkIndexRef = React.useRef(0);
   const [textDraft, setTextDraft] = React.useState("");
   // True while the learner is focused on / holding a text draft — expands the
   // user panel over the bot panel even while the tutor is still speaking.
@@ -322,7 +346,15 @@ export function MultimodalInputArea({
   // Direct audio input: send the learner's raw utterance straight to the chat
   // model, bypassing the /transcribe round trip. See
   // dev-docs/multimodal-interaction-config-plan.md.
-  const directAudioInputEnabled =
+  const [attempt, setAttempt] = React.useState<MultimodalAttempt | null>(null);
+  // Live delivers output and input transcripts independently. Keep the student's
+  // turn intact until its transcript is saved, including during tutor playback.
+  const awaitingLiveTranscript = Boolean(attempt?.live && isAssistantTurnActive &&
+    messages.some(message => message.role === "student" && message.status === "transcribing"));
+  const isTranscribing = processingRecording || awaitingLiveTranscript;
+  const directAudioInputEnabled = attempt?.live
+    ? !supportEnabled && !attempt.documentGuided
+    :
     (botPromptConfig?.multimodal_interaction?.input?.audioDelivery ?? "transcribe") ===
     "direct";
 
@@ -342,7 +374,7 @@ export function MultimodalInputArea({
   const audioInputAvailable = interactionSupport?.audioInputAvailable;
 
   const audioInputEnabled =
-    configuredModes.includes("audio") && audioInputAvailable !== false;
+    configuredModes.includes("audio") && (attempt?.live ? directAudioInputEnabled || interactionSupport?.sttSupported !== false : audioInputAvailable !== false);
   // Recovery: never leave the activity with no usable input method.
   const textInputEnabled =
     configuredModes.includes("text") || !audioInputEnabled;
@@ -423,14 +455,7 @@ export function MultimodalInputArea({
   // (not waiting for the Start click) so it's usually already resolved by the
   // time the learner clicks Start; handleStart still awaits it to guarantee
   // ordering. See dev-docs/attempt-identity-plan.md Phase E.
-  const [attempt, setAttempt] = React.useState<{
-    id: string;
-    number: number;
-  } | null>(null);
-  const attemptStartPromiseRef = React.useRef<Promise<{
-    id: string;
-    number: number;
-  } | null> | null>(null);
+  const attemptStartPromiseRef = React.useRef<Promise<MultimodalAttempt | null> | null>(null);
   // True once starting the attempt has failed — disables "Start Activity"
   // (there's no retry path: attemptStartPromiseRef never re-invokes startAttempt
   // once it has settled, so a fresh click can't succeed where the first didn't).
@@ -477,10 +502,7 @@ export function MultimodalInputArea({
     [],
   );
 
-  const startAttempt = React.useCallback(async (): Promise<{
-    id: string;
-    number: number;
-  } | null> => {
+  const startAttempt = React.useCallback(async (): Promise<MultimodalAttempt | null> => {
     try {
       const res = await fetch("/api/multimodal/attempt-start", {
         method: "POST",
@@ -509,10 +531,12 @@ export function MultimodalInputArea({
       startErrorMessageRef.current = null;
       setAttemptBlocked(false);
       const data = (await res.json()) as {
+        conversationMode: string;
+        documentGuided: boolean;
         attemptId: string;
         attemptNumber: number;
       };
-      const resolved = { id: data.attemptId, number: data.attemptNumber };
+      const resolved = { id: data.attemptId, number: data.attemptNumber, live: data.conversationMode === "gemini-4-live", documentGuided: data.documentGuided };
       setAttempt(resolved);
       return resolved;
     } catch (startError) {
@@ -606,21 +630,20 @@ export function MultimodalInputArea({
       formData.append("questionId", question.id);
       formData.append("attemptNumber", String(attempt?.number ?? nextAttemptNumber));
       if (attempt?.id) formData.append("attemptId", attempt.id);
-      formData.append("chunkIndex", String(sessionChunkIndex + 1));
-      if (sessionChunkIndex === 0 && sessionStartedAtRef.current) {
+      const chunkIndex = ++sessionChunkIndexRef.current;
+      formData.append("chunkIndex", String(chunkIndex));
+      if (chunkIndex === 1 && sessionStartedAtRef.current) {
         formData.append("recordingStartedAt", sessionStartedAtRef.current);
       }
       formData.append(
         "audio",
         new File([wavBlob], "session.wav", { type: "audio/wav" }),
       );
-      void fetch("/api/multimodal/audio/session-chunk", {
+      const response = await fetch("/api/multimodal/audio/session-chunk", {
         method: "POST",
         body: formData,
-      }).catch((chunkError) => {
-        console.error("Failed to persist session chunk", chunkError);
       });
-      setSessionChunkIndex((v) => v + 1);
+      if (!response.ok) throw new Error(await response.text());
     },
     [
       assignmentId,
@@ -628,7 +651,6 @@ export function MultimodalInputArea({
       nextAttemptNumber,
       question.order,
       question.id,
-      sessionChunkIndex,
       submissionId,
     ],
   );
@@ -680,12 +702,15 @@ export function MultimodalInputArea({
             },
           ),
         );
+        void flushSessionChunk(input.audioBlob).catch((error) => {
+          console.error("Failed to persist session chunk", error);
+        });
         const res = await fetch("/api/multimodal/audio/utterance", {
           method: "POST",
           body: formData,
         });
         const data = (await res.json().catch(() => ({}))) as { audioFileUrl?: string };
-        await flushSessionChunk(input.audioBlob);
+
         return { audioFileUrl: data.audioFileUrl ?? "" };
       } catch (utteranceError) {
         console.error("Failed to persist utterance audio", utteranceError);
@@ -865,8 +890,9 @@ export function MultimodalInputArea({
 
       const ttsModelId =
         speechModels?.ttsModelId ?? DEFAULT_KONVO_SESSION_CONFIG.ttsModelId;
-      const attemptNumber = attempt?.number ?? nextAttemptNumber;
-      const attemptId = attempt?.id ?? null;
+      const currentAttempt = attempt ?? await attemptStartPromiseRef.current;
+      const attemptNumber = currentAttempt?.number ?? nextAttemptNumber;
+      const attemptId = currentAttempt?.id ?? null;
 
       let sampleRate = 24000;
       let ttsStarted = false;
@@ -924,6 +950,10 @@ export function MultimodalInputArea({
         }
         const wav = pcmToWavArrayBuffer(pcmBytes, sampleRate);
         const wavBlob = new Blob([wav], { type: "audio/wav" });
+        if (currentAttempt?.live && speechMode === "on_demand") {
+          messageAudioUrlsRef.current.set(assistantMessageId, URL.createObjectURL(wavBlob));
+          setMessageAudioAvailableIds(prev => new Set(prev).add(assistantMessageId));
+        }
         botOrdinalRef.current += 1;
         void persistUtteranceAudio({
           dbRole: "assistant",
@@ -935,7 +965,7 @@ export function MultimodalInputArea({
           interrupted,
           chatMessageId: assistantMessageId,
         }).then((result) => {
-          if (result?.audioFileUrl) {
+          if (result?.audioFileUrl && !messageAudioUrlsRef.current.has(assistantMessageId)) {
             messageAudioUrlsRef.current.set(assistantMessageId, result.audioFileUrl);
             setMessageAudioAvailableIds((prev) => new Set([...prev, assistantMessageId]));
           }
@@ -1008,6 +1038,13 @@ export function MultimodalInputArea({
             error?: string;
             code?: string;
           };
+          if (currentAttempt?.live && response.status >= 500) {
+            turnErrorRef.current = {
+              code: "PROVIDER_UNAVAILABLE",
+              message: errorData.error || "The Live conversation is temporarily unavailable.",
+              retryable: true,
+            };
+          }
           if (
             response.status === 403 &&
             errorData.code === INTEGRITY_ACCESS_REVOKED_ERROR_CODE
@@ -1038,7 +1075,9 @@ export function MultimodalInputArea({
         const reader = response.body?.getReader();
         if (!reader) throw new Error("No response body");
 
+        let receivedDone = false;
         for await (const event of parseMultimodalTurnStream(reader)) {
+          if (event.type === "done") receivedDone = true;
           if (event.type === "retrying") {
             // Silent server retry in progress — surface "Reconnecting…".
             setIsReconnecting(true);
@@ -1184,9 +1223,13 @@ export function MultimodalInputArea({
             if (typeof event.sampleRate === "number" && event.sampleRate > 0) {
               sampleRate = event.sampleRate;
             }
-            playback.prepareSegment(0, { sampleRate });
-            speechSegmentPrepared = true;
+            if (speechMode === "automatic") {
+              playback.prepareSegment(0, { sampleRate });
+              speechSegmentPrepared = true;
+            }
           } else if (event.type === "speech_chunk") {
+            pcmChunks.push(decodeBase64ToBytes(event.base64));
+            if (speechMode !== "automatic") continue;
             if (!speechSegmentPrepared) {
               playback.prepareSegment(0, { sampleRate });
               speechSegmentPrepared = true;
@@ -1194,7 +1237,6 @@ export function MultimodalInputArea({
             ttsStarted = true;
             activeAssistantTurnRef.current.ttsStarted = true;
             playback.appendChunk(0, event.base64);
-            pcmChunks.push(decodeBase64ToBytes(event.base64));
           } else if (event.type === "error") {
             // Capture the machine-readable classification so the catch can
             // decide failed-turn bubble (retryable) vs banner (non-retryable).
@@ -1210,6 +1252,10 @@ export function MultimodalInputArea({
             };
             throw new Error(message);
           }
+        }
+
+        if (currentAttempt?.live && !receivedDone && !controller.signal.aborted) {
+          throw new TypeError("The connection ended before the tutor finished.");
         }
 
         // An interruption sets botInterruptionRequestedRef, but the *next* turn's
@@ -1260,7 +1306,10 @@ export function MultimodalInputArea({
         // the banner, and leave pending student bubbles + deferred audio intact
         // so the retry can re-resolve/re-send. Non-retryable and pre-turn
         // failures fall through to the salvage loop + banner below.
-        const classified = turnErrorRef.current;
+        const classified: ChatTurnError | null = turnErrorRef.current ??
+          (currentAttempt?.live && turnError instanceof TypeError
+            ? { code: "NETWORK", message: "Connection lost. Retry this turn.", retryable: true }
+            : null);
         turnErrorRef.current = null;
         if (!isAbort && classified && classified.retryable) {
           setIsReconnecting(false);
@@ -1417,7 +1466,7 @@ export function MultimodalInputArea({
     setHasBotStarted(false);
     userOrdinalRef.current = 0;
     botOrdinalRef.current = 0;
-    setSessionChunkIndex(0);
+    sessionChunkIndexRef.current = 0;
     // Discard any leftover in-progress conversation for this attempt (e.g. a
     // session abandoned by a page refresh) so old and new turns don't mix and
     // audio utterance ordinals don't collide. Best-effort: continue on failure.
@@ -1661,22 +1710,10 @@ export function MultimodalInputArea({
       if (directAudioInputEnabled) {
         setIsTranscribing(true);
         try {
-          // Send the browser's native compressed recording straight to the model
-          // — no WAV conversion for this path. A spike confirmed Gemini accepts
-          // the recorder's real output (webm/opus, ogg/opus, mp4/aac, with their
-          // exact codec parameters) with 100% transcript accuracy, at roughly
-          // 6-9% of uncompressed WAV's size — a much bigger win than downsampling
-          // WAV would have been, and it needs no new client-side conversion step.
-          // (Archival persistence below still uses a separate WAV conversion —
-          // that's an unrelated, already-working pipeline this doesn't touch.)
-          const audioMimeType = recorded.type || "audio/webm";
-
-          // Client-side pre-flight cap (dev-docs/multimodal-interaction-config-plan.md
-          // §7.2) — reject oversized recordings before sending rather than let the
-          // provider's inline-request size limit fail the turn. Compressed audio
-          // makes this cap extremely unlikely to trigger in practice; it's a
-          // defensive backstop, not a normal-case limiter.
-          if (recorded.size > DIRECT_AUDIO_INPUT_MAX_BYTES) {
+          const audio = attempt?.live ? await encodeLiveRecording(recorded) : recorded;
+          const audioMimeType = audio.type || "audio/webm";
+          const maxBytes = attempt?.live ? 3 * 1024 * 1024 : DIRECT_AUDIO_INPUT_MAX_BYTES;
+          if (audio.size > maxBytes) {
             showWarningToast(
               "Recording too long for direct audio input. Please record a shorter message.",
             );
@@ -1697,7 +1734,7 @@ export function MultimodalInputArea({
           ];
           messagesRef.current = historyWithPending;
 
-          const base64Audio = await blobToBase64(recorded);
+          const base64Audio = await blobToBase64(audio);
           userOrdinalRef.current += 1;
 
           // Defer audio persistence until the turn's `user_transcript` SSE event
@@ -2214,7 +2251,8 @@ export function MultimodalInputArea({
             audioAvailableIds={messageAudioAvailableIds}
             onReplayAudio={handleReplayAudio}
             playingMessageId={playingMessageId}
-            ttsConfig={{
+            nativeTutorAudio={attempt?.live}
+            ttsConfig={attempt?.live && !speechModels?.ttsConfigured ? undefined : {
               ttsModelId:
                 speechModels?.ttsModelId ?? DEFAULT_KONVO_SESSION_CONFIG.ttsModelId,
               assignmentId,
@@ -2263,7 +2301,7 @@ export function MultimodalInputArea({
                 onTextChange={setTextDraft}
                 onTextSubmit={() => void handleTextSubmit()}
                 canSubmitText={canSubmitText}
-                inputsDisabled={!hasBotStarted}
+                inputsDisabled={!hasBotStarted || awaitingLiveTranscript}
                 expanded={ui.userExpanded || textComposing}
                 onComposingChange={setTextComposing}
                 allowCopyPaste={allowCopyPaste}

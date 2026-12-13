@@ -3,7 +3,6 @@ import "server-only";
 import { createServiceRoleClient } from "@/lib/supabase-server";
 import { assertClassAiAccessAllowed, assertPlatformAiAccessAllowed } from "./access";
 import type { AiCallContext } from "@/lib/ai/gateway/model";
-import { getCachedResolveModelConfig } from "@/lib/ai/credentials/modelConfigCache";
 import { QUOTA_EXCEEDED_ERROR_CODE } from "./constants";
 
 /**
@@ -242,11 +241,6 @@ export async function assertSessionCanStart(
   // can ever exist for a scope with no institution).
   if (!institutionId) return { warnings: [] };
 
-  // Keep the existing chat-model readiness check at attempt start.
-  await getCachedResolveModelConfig({
-    classDbId: input.classDbId,
-    appFunctionKey: "text.chat_tutoring",
-  });
   const status = await getQuotaStatus({ institutionId, classId: input.classDbId });
   assertWithinQuota(status);
 

@@ -257,7 +257,7 @@ async function clearFunctionBindingsForProvider(
 ): Promise<void> {
   const rows = await listFunctionBindingsForScope(supabase, scope, scopeId);
   const staleKeys = rows
-    .filter((row) => row.provider_id === providerId)
+    .filter((row) => row.provider_id === providerId && row.model_id !== "standard")
     .map((row) => row.binding_key);
   await deleteFunctionBindings(supabase, scope, scopeId, staleKeys);
 }
@@ -369,6 +369,10 @@ export async function saveCatalogFunctionBindingAction(input: {
     const { user, supabase } = await verifySession();
     const scopeId = normalizeCatalogScopeId(input.scope, input.scopeId);
     const binding = normalizeFunctionBinding(input.binding);
+    if (input.bindingKey === "realtime_dialogue" &&
+        (binding.providerId !== "google" || !["standard", "gemini-4-live"].includes(binding.modelId))) {
+      return fail("Unknown conversation mode.");
+    }
     const ctx = await assertCatalogEditAccess({
       supabase,
       userId: user.id,
@@ -451,7 +455,7 @@ export async function setCatalogUsePlatformFunctionDefaultAction(input: {
           platform,
           input.parentKey,
         );
-      } else if (input.scope === "institution") {
+      } else if (input.scope === "institution" || input.parentKey === "realtime_dialogue") {
         const platform = await getCatalogSettingsForScope(
           supabase,
           "platform",
@@ -460,6 +464,7 @@ export async function setCatalogUsePlatformFunctionDefaultAction(input: {
         seedBinding = platform.functions[input.parentKey];
       }
 
+      if (!seedBinding && input.parentKey === "realtime_dialogue") seedBinding = { providerId: "google", modelId: "standard" };
       if (seedBinding) {
         const binding = normalizeFunctionBinding(seedBinding);
         await upsertFunctionBinding(supabase, {

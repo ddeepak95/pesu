@@ -4,6 +4,7 @@ import { subFunctionBindingKey } from "./helpers";
 
 /** Runtime keys for catalog-backed LLM routes. */
 export type AppFunctionKey =
+  | "realtime_dialogue"
   | "decisions"
   | "decisions.chatbot_image_matching"
   | "text"

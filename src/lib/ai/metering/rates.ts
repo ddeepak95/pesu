@@ -23,6 +23,7 @@ export type RateMetric =
   | "output_token"
   | "cached_input_token"
   | "reasoning_token"
+  | "audio_output_token"
   | "audio_input_token"
   | "image_input_token"
   | "audio_second"
@@ -101,6 +102,7 @@ const FALLBACK_METRIC: Partial<Record<RateMetric, RateMetric>> = {
   cached_input_token: "input_token",
   reasoning_token: "output_token",
   audio_input_token: "input_token",
+  audio_output_token: "output_token",
   image_input_token: "input_token",
 };
 
@@ -372,8 +374,30 @@ RATE_CARD_VERSIONS.v6 = {
   },
 };
 
+// Gemini Live bills audio and text separately. Preserve both historical cards
+// and the scheduled January TTS price change.
+for (const [version, previous] of [["v7", "v5"], ["v8", "v6"]]) {
+  const base = RATE_CARD_VERSIONS[previous];
+  RATE_CARD_VERSIONS[version] = {
+    ...base,
+    effectiveDate: version === "v7" ? "2026-12-13" : base.effectiveDate,
+    notes: base.notes + " Add Gemini 4 Live token pricing.",
+    entries: {
+      "gemini-4-live": { rates: {
+        input_token: { usdPerUnit: 0.75 / 1_000_000 },
+        audio_input_token: { usdPerUnit: 3 / 1_000_000 },
+        output_token: { usdPerUnit: 4.5 / 1_000_000 },
+        audio_output_token: { usdPerUnit: 12 / 1_000_000 },
+        session_second: { usdPerUnit: 0 },
+      } },
+      ...base.entries,
+    },
+  };
+}
+
 export function currentRateVersion(at = Date.now()): string {
-  return at >= Date.UTC(2027, 0, 1) ? "v6" : "v5";
+  if (at < Date.UTC(2026, 11, 13)) return "v5";
+  return at >= Date.UTC(2027, 0, 1) ? "v8" : "v7";
 }
 
 function getVersion(rateVersion: string): RateCardVersion | null {

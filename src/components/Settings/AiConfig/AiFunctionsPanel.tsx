@@ -46,7 +46,7 @@ export default function AiFunctionsPanel({
   const catalogState =
     scope === "class" && institutionState && platformState
       ? mergeClassProviderStateForCatalog(state, institutionState, platformState)
-      : scope === "institution" && platformState
+      : (scope === "institution" || scope === "class") && platformState
         ? mergeInstitutionProviderStateForCatalog(state, platformState)
         : state;
 

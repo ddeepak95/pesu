@@ -59,6 +59,7 @@ interface ContentBoxProps {
   onReplayAudio?: (messageId: string) => void;
   playingMessageId?: string | null;
   ttsConfig?: TtsConfig;
+  nativeTutorAudio?: boolean;
   readOnly?: boolean;
   className?: string;
   animateActions?: boolean;
@@ -97,6 +98,7 @@ export function ContentBox({
   audioAvailableIds,
   onReplayAudio,
   playingMessageId,
+  nativeTutorAudio,
   ttsConfig,
   readOnly,
   className,
@@ -312,7 +314,7 @@ export function ContentBox({
                     assistantLabel={assistantLabel}
                     studentLabel={studentLabel}
                     speechMode={speechMode}
-                    ttsConfig={ttsConfig}
+                    ttsConfig={nativeTutorAudio ? undefined : ttsConfig}
                   />
                 );
               })}

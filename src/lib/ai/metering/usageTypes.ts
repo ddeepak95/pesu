@@ -55,8 +55,8 @@ export const USAGE_TYPE_REGISTRY: Record<UsageType, UsageTypeDefinition> = {
   realtime_dialogue: {
     usageType: "realtime_dialogue",
     label: "Realtime dialogue",
-    billableMetrics: ["session_second", "input_token", "output_token"],
-    status: "reserved",
+    billableMetrics: ["session_second", "input_token", "audio_input_token", "output_token", "audio_output_token", "reasoning_token"],
+    status: "live",
   },
   image_generation: {
     usageType: "image_generation",

@@ -37,6 +37,8 @@ export function invalidateAiCatalogCache(
       ? mutate(aiCatalogKeys.scope(scope, scopeId))
       : mutate((key) => Array.isArray(key) && key[0] === "ai-catalog"),
     mutate((key) => Array.isArray(key) && key[0] === "ai-catalog-readiness"),
+    mutate((key) => typeof key === "string" &&
+      (key.startsWith("multimodal-speech-models:") || key.startsWith("multimodal-interaction-support:"))),
   ]);
 }
 

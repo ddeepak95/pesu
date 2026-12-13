@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { intersectSpeechLocales } from "@/lib/konvo-voice/konvoLocaleCapabilitiesHelpers";
 import { resolveMultimodalSpeechModelsForClass } from "@/lib/konvo-voice/resolveMultimodalSpeechModelsForClass";
 
 /**
@@ -17,11 +16,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const { sttModelId, ttsModelId } =
+    const { supportedLocales } =
       await resolveMultimodalSpeechModelsForClass(classDbId);
 
     return NextResponse.json({
-      supportedLocales: intersectSpeechLocales(sttModelId, ttsModelId),
+      supportedLocales,
     });
   } catch (error) {
     console.error("[multimodal/supported-locales]", error);

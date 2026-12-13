@@ -33,3 +33,5 @@ export type {
   TurnSchema,
 } from "./turnStream";
 export { resolveMeteredDecisions } from "./decisions";
+
+export { resolveMeteredLive } from "./geminiLive";

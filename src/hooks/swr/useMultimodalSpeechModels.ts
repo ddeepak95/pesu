@@ -3,6 +3,7 @@
 import useSWR from "swr";
 
 interface MultimodalSpeechModelsResponse {
+  ttsConfigured: boolean;
   sttModelId: string;
   ttsModelId: string;
   supportedLocales: string[];

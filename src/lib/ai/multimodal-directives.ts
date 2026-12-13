@@ -131,6 +131,8 @@ function buildActionsAndGuidanceDirective(
  * ending, and language support. Composes the directive units above.
  */
 export function buildMultimodalDirectives(input: {
+  nativeAudio?: boolean;
+  endInstruction?: string;
   availableActions: ActionKind[];
   /**
    * A support language is configured for this learner. Lets the model reply
@@ -154,6 +156,22 @@ export function buildMultimodalDirectives(input: {
   const resolvedDefinition = input.activityType
     ? resolveActivityDefinitionForRuntime(input.activityType, input.activityDefinitionSnapshot)
     : undefined;
+
+  if (input.nativeAudio) {
+    const actionGuidance = filterImplemented(input.availableActions).map(kind =>
+      `Use the ${kind} tool to show a card. ${resolvedDefinition?.actionGuidance?.[kind] ?? ""}`
+    );
+    return [
+      "",
+      `Speak directly to the learner in ${input.primaryLanguageLabel ?? "the conversation language"}. Keep replies concise and conversational.`,
+      SAFETY_DIRECTIVE,
+      ...actionGuidance,
+      buildLanguageSupportDirective({ ...input, languageSupportDirective: resolvedDefinition?.languageSupportDirective }),
+      "When the activity is complete, speak a warm closing message and call end_conversation.",
+      resolvedDefinition?.endConditionInstruction,
+      input.endInstruction,
+    ].filter(line => line != null).join("\n");
+  }
 
   const lines: string[] = [
     "",

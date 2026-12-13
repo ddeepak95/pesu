@@ -1,5 +1,8 @@
 import "server-only";
 
+import { PLATFORM_SCOPE_ID } from "@/lib/ai/credentials/constants";
+import { getCatalogSecretsForScope } from "@/lib/queries/aiCatalog";
+import { createServiceRoleClient } from "@/lib/supabase-server";
 import { CATALOG_PROVIDER_IDS } from "@/lib/ai/catalog/data";
 import { createDefaultLocalAiSettings } from "@/lib/ai/catalog/defaults";
 import { normalizeFunctionBinding, resolveFunctionBinding } from "@/lib/ai/catalog/helpers";
@@ -100,4 +103,30 @@ export function resolveCatalogFunctionBinding(
   subKey?: string,
 ): FunctionBindingState | undefined {
   return resolveFunctionBinding(state, parentKey, subKey);
+}
+
+export async function loadConversationCatalog(classDbId: string | null) {
+  const service = createServiceRoleClient();
+
+  const { data: classRow, error: classError } = classDbId ? await service
+    .from("classes")
+    .select("institution_id")
+    .eq("id", classDbId)
+    .maybeSingle() : { data: null, error: null };
+  if (classError) throw classError;
+  const institutionId = classRow?.institution_id as string | undefined;
+
+  const [platformSecrets, institutionSecrets, classSecrets] = await Promise.all([
+    getCatalogSecretsForScope(service, "platform", PLATFORM_SCOPE_ID),
+    institutionId
+      ? getCatalogSecretsForScope(service, "institution", institutionId)
+      : Promise.resolve(null),
+    classDbId ? getCatalogSecretsForScope(service, "class", classDbId) : null,
+  ]);
+
+  return buildEffectiveCatalogRuntimeState(
+    platformSecrets,
+    institutionSecrets,
+    classSecrets,
+  );
 }

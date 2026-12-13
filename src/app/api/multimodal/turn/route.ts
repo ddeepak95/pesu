@@ -7,6 +7,7 @@ import { getClassDbIdForAssignment } from "@/lib/assignments/assignmentClassCach
 import { AiNotConfiguredError } from "@/lib/ai/credentials/resolve";
 import { quotaExceededResponse } from "@/lib/ai/metering/quota";
 import {
+  resolveMeteredLive,
   resolveMeteredModel,
   resolveMeteredSpeech,
   resolveMultimodalTurnCall,
@@ -221,34 +222,12 @@ export async function POST(request: NextRequest) {
       !questionId ||
       !messages ||
       !systemPrompt ||
-      !language?.trim() ||
-      !ttsModelId
+      !language?.trim()
     ) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 },
       );
-    }
-
-    const ttsEntry = getCatalogEntry(ttsModelId);
-    if (!ttsEntry) {
-      return NextResponse.json(
-        { error: "Selected TTS model unavailable or provider not configured" },
-        { status: 400 },
-      );
-    }
-
-    // TTS always renders in the primary conversation language and its single
-    // voice — even when the model replies in the support language (which it
-    // writes in native script). No per-turn voice switching.
-    let voice: string;
-    try {
-      voice = resolveTtsVoice(ttsModelId, language);
-    } catch (error) {
-      if (error instanceof KonvoLocaleVoiceError) {
-        return NextResponse.json({ error: error.message }, { status: 400 });
-      }
-      throw error;
     }
 
     if ((assignmentId.startsWith("tp-") || submissionId?.startsWith("tp-")) && assignmentId !== submissionId) {
@@ -268,6 +247,42 @@ export async function POST(request: NextRequest) {
       getClassLearnerPrompt(supabase, classDbId),
     ]);
     const userId = user?.id ?? null;
+
+    let nativeAudio = false;
+    if (attemptId) {
+      const { data, error } = await supabase.from("submission_attempts")
+        .select("conversation_mode,submission_questions!submission_attempts_submission_question_id_fkey!inner(submission_id,question_id,submissions!inner(assignment_id))")
+        .eq("id", attemptId).eq("submission_questions.submission_id", submissionId)
+        .eq("submission_questions.question_id", questionId)
+        .eq("submission_questions.submissions.assignment_id", assignmentId).maybeSingle();
+      if (error) throw error;
+      if (!data) return NextResponse.json({ error: "Attempt not found" }, { status: 404 });
+      nativeAudio = data.conversation_mode === "gemini-4-live";
+    }
+    if (nativeAudio && latestUserAudio && (latestUserAudio.mimeType !== "audio/pcm;rate=16000" ||
+        latestUserAudio.base64.length > 4 * 1024 * 1024)) {
+      return NextResponse.json({ error: "Invalid or oversized Live recording." }, { status: 400 });
+    }
+    const ttsEntry = nativeAudio ? undefined : getCatalogEntry(ttsModelId);
+    if (!nativeAudio && !ttsEntry) {
+      return NextResponse.json(
+        { error: "Selected TTS model unavailable or provider not configured" },
+        { status: 400 },
+      );
+    }
+
+    // TTS always renders in the primary conversation language and its single
+    // voice — even when the model replies in the support language (which it
+    // writes in native script). No per-turn voice switching.
+    let voice: string;
+    try {
+      voice = nativeAudio ? "" : resolveTtsVoice(ttsModelId, language);
+    } catch (error) {
+      if (error instanceof KonvoLocaleVoiceError) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      throw error;
+    }
 
     return await runWithAiContext({ userId, classId: classDbId }, async () => {
     // Metering context bound once at handle resolution (§7.1) — attemptNumber
@@ -298,12 +313,12 @@ export async function POST(request: NextRequest) {
     }
     let ttsClient;
     try {
-      ttsClient = await resolveMeteredSpeech({
+      ttsClient = ttsEntry ? await resolveMeteredSpeech({
         kind: "tts",
         catalogEntry: ttsEntry,
         assignmentId,
         context: turnContext,
-      });
+      }) : null;
     } catch (error) {
       const quotaBlocked = quotaExceededResponse(error);
       if (quotaBlocked) {
@@ -311,9 +326,10 @@ export async function POST(request: NextRequest) {
       }
       throw error;
     }
+    const live = nativeAudio ? await resolveMeteredLive(turnContext) : null;
     let handle;
     try {
-      handle = await resolveMeteredModel({
+      handle = live ? null : await resolveMeteredModel({
         appFunctionKey: "text.chat_tutoring",
         context: turnContext,
       });
@@ -347,15 +363,16 @@ export async function POST(request: NextRequest) {
       const retrievalMessages = Array.isArray(candidates) && candidates.length >= 2
         ? [...messages.slice(0, -1), { role: "student", content: `${candidates[0].text}\n${candidates[1].text}` }]
         : messages;
-      documentContext = await retrieveDocumentContext(documentAccess.documents, retrievalMessages, handle);
+      documentContext = await retrieveDocumentContext(documentAccess.documents, retrievalMessages, handle ?? await resolveMeteredModel({ appFunctionKey: "text.chat_tutoring", context: turnContext }));
     }
 
+    const meta = (live ?? handle)!.meta;
     console.log("[multimodal/turn]", {
-      provider: handle.meta.provider,
-      modelId: handle.meta.modelId,
-      keySource: handle.meta.keySource,
+      provider: meta.provider,
+      modelId: meta.modelId,
+      keySource: meta.keySource,
       ttsModelId,
-      ttsProvider: ttsEntry.providerId,
+      ttsProvider: ttsEntry?.providerId,
     });
 
     // Request-time capability re-check (dev-docs/multimodal-interaction-config-
@@ -364,8 +381,8 @@ export async function POST(request: NextRequest) {
     // safety net, not a fallback. Unlike an action-model mismatch (which just
     // degrades output quality), handing this model an audio file part it
     // doesn't support would error the whole generation.
-    if (directAudioAttached) {
-      const chatModelEntry = getModelEntry(handle.meta.modelId);
+    if (directAudioAttached && !live) {
+      const chatModelEntry = getModelEntry(meta.modelId);
       if (!chatModelEntry || !modelSupportsTasks(chatModelEntry, ["audio_input"])) {
         return NextResponse.json(
           {
@@ -379,9 +396,9 @@ export async function POST(request: NextRequest) {
     }
 
     const aiMetadata = {
-      aiKeySource: handle.meta.keySource,
-      aiProvider: handle.meta.provider,
-      aiModelId: handle.meta.modelId,
+      aiKeySource: meta.keySource,
+      aiProvider: meta.provider,
+      aiModelId: meta.modelId,
     };
 
     // In single-transcript mode, the student message content is already known
@@ -416,6 +433,10 @@ export async function POST(request: NextRequest) {
         const supportLabel = dualTranscriptDescriptor!.supportLabel;
         const primaryText = candidates![0]!.text;
         const supportText = candidates![1]!.text;
+        if (nativeAudio) {
+          return { role: "user" as const, content:
+            `Choose the coherent learner utterance with select_transcript, then answer it aloud.\n0 (${primaryLabel}): ${primaryText}\n1 (${supportLabel}): ${supportText}` };
+        }
         const dualContent =
           `[Your audio was transcribed two ways because two languages are active. ` +
           `Exactly one reading is coherent — pick it, ignore the other. ` +
@@ -454,18 +475,18 @@ export async function POST(request: NextRequest) {
     // text) AND for non-automatic speech modes (text still streams; audio is
     // either never produced or synthesized on demand). See plan §4b.
     const suppressAutoTts =
-      noSpeech || (body.speechMode ? body.speechMode !== "automatic" : false);
+      !!live || noSpeech || (body.speechMode ? body.speechMode !== "automatic" : false);
     const useStreamingWs =
       !suppressAutoTts &&
-      (ttsEntry.providerId === "cartesia" || ttsEntry.providerId === "sarvam");
-    const { mimeType, sampleRate } = ttsClient.streamFormat;
+      (ttsEntry?.providerId === "cartesia" || ttsEntry?.providerId === "sarvam");
+    const { mimeType, sampleRate } = ttsClient?.streamFormat ?? { mimeType: "audio/pcm", sampleRate: 24000 };
     const abortSignal = request.signal;
     const encoder = new TextEncoder();
 
     const readable = new ReadableStream({
       async start(controller) {
         const enqueue = (data: Record<string, unknown>) => {
-          controller.enqueue(encoder.encode(sseEvent(data)));
+          if (!abortSignal.aborted) controller.enqueue(encoder.encode(sseEvent(data)));
         };
 
         // Single-transcript mode: insert the student message first, then tell
@@ -512,9 +533,10 @@ export async function POST(request: NextRequest) {
         // userTranscript (silence) — the rest of the turn (speech, TTS,
         // assistant persistence) is skipped entirely for that case.
         let silenceDetected = false;
+        let liveFailure: unknown;
         let winningInvocationId: string | null = null;
         let winningStartedAtMs: number | undefined;
-        let lastStreamResult: ReturnType<typeof handle.streamTurn> | null = null;
+        let lastStreamResult: ReturnType<NonNullable<typeof handle>["streamTurn"]> | null = null;
         let ttsSession: MeteredTtsSession | null = null;
         let speechStartSent = false;
         let audioPump: Promise<void> | null = null;
@@ -559,6 +581,7 @@ export async function POST(request: NextRequest) {
             continueGeneration,
           };
 
+          if (!ttsClient) return;
           if (ttsClient.synthesizeStream) {
             for await (const chunk of ttsClient.synthesizeStream(synthInput)) {
               if (aborted) return;
@@ -572,7 +595,7 @@ export async function POST(request: NextRequest) {
 
         };
 
-        const fallbackSpeech = bufferTurnSpeech(ttsEntry.providerId, flushFallbackTts);
+        const fallbackSpeech = bufferTurnSpeech(ttsEntry?.providerId ?? "google", flushFallbackTts);
 
         const finalizeFallbackTts = async () => {
           if (suppressAutoTts) return;
@@ -581,7 +604,7 @@ export async function POST(request: NextRequest) {
           } catch (error) {
             if (!aborted) {
               const { code } = classifyAiError(error);
-              console.warn("[multimodal/turn] Tutor speech failed", ttsEntry.providerId, code);
+              console.warn("[multimodal/turn] Tutor speech failed", ttsEntry?.providerId, code);
               enqueue({ type: "speech_error", code });
             }
             return;
@@ -630,12 +653,13 @@ export async function POST(request: NextRequest) {
           })();
 
         try {
-          if (useStreamingWs) {
+          if (useStreamingWs && ttsClient) {
             ttsSession = await ttsClient.openSynthesisSession({ voice, language });
             audioPump = startAudioPump(ttsSession.consumeAudio());
           }
 
           const streamCallBase = {
+            nativeAudio,
             systemPrompt: systemPrompt + learnerPrompt + documentContext,
             greeting,
             messages: sdkMessages,
@@ -655,8 +679,44 @@ export async function POST(request: NextRequest) {
           // SSE stream open in dead air — beyond 2 quick attempts the student
           // controls the retry via the failed-turn bubble. See plan §4.
           const INTERACTIVE_RETRY_DELAY_CAP_MS = 4000;
+          if (live) {
+            const result = await live.run({
+              call: resolveMultimodalTurnCall(streamCallBase),
+              actions: enabledActions, candidates: candidates?.map(candidate => candidate.text),
+              silent: noSpeech, signal: abortSignal,
+              async onTranscript(text, invocationId) {
+                await insertChatMessage(supabase, {
+                  id: latestMessageId, submission_id: submissionId ?? null, assignment_id: assignmentId,
+                  question_order: questionOrder, question_id: questionId, role: "student",
+                  content: text, attempt_number: attemptNumber ?? null,
+                  transcriptCandidates: candidates?.slice(0, 2), session_id: sessionId ?? null,
+                  attempt_id: attemptId ?? null, aiMetadata, aiInvocationId: invocationId,
+                });
+                winningInvocationId = invocationId;
+                userTranscriptEmitted = true;
+                enqueue({ type: "user_transcript", text });
+              },
+              onText(delta) {
+                if (noSpeech) return;
+                fullReply += delta;
+                enqueue({ type: "text-delta", content: delta });
+              },
+              onAudio(chunk) {
+                if (!noSpeech && body.speechMode !== "none") enqueueSpeechChunk(chunk);
+              },
+            }).catch(error => {
+              if (!fullReply.trim()) throw error;
+              liveFailure = error;
+              return null;
+            });
+            winningInvocationId = result?.invocationId ?? winningInvocationId;
+            if (speechStartSent) enqueue({ type: "speech_end", index: 0 });
+            const heardLearner = !directAudioAttached || userTranscriptEmitted;
+            resolvedAction = heardLearner ? result?.action ?? null : null;
+            if (heardLearner && result?.endConversation) enqueue({ type: "end_conversation" });
+          }
           attemptLoop: for (let attempt = 0; attempt < INTERACTIVE_MAX_ATTEMPTS; attempt++) {
-            if (aborted) break attemptLoop;
+            if (!handle || aborted) break attemptLoop;
 
             const startedAtMs = Date.now();
             const resolvedCall = resolveMultimodalTurnCall(streamCallBase);
@@ -986,6 +1046,7 @@ export async function POST(request: NextRequest) {
                 attempt_id: attemptId ?? null,
               });
             } catch (error) {
+              if (live) throw error;
               console.error(
                 "[multimodal/turn] Failed to log assistant chat message:",
                 error,
@@ -1029,7 +1090,7 @@ export async function POST(request: NextRequest) {
                 admittedAtSessionStart: true,
               },
               kind: actionKind,
-              fallback: handle,
+              fallback: handle ?? undefined,
             });
 
             const recentMessages = messages
@@ -1098,6 +1159,7 @@ export async function POST(request: NextRequest) {
           }
 
           if (pendingAction) await pendingAction;
+          if (liveFailure) throw liveFailure;
 
           enqueue({ type: "done" });
 
@@ -1111,6 +1173,7 @@ export async function POST(request: NextRequest) {
               try {
                 await setChatMessageInvocationId(chatMessageId, invId);
                 await linkInvocationToChatMessage(invId, chatMessageId);
+                if (!handle) return;
                 const sdkResponse = streamResult
                   ? await buildLoggedSdkResponse(streamResult)
                   : null;
@@ -1167,7 +1230,7 @@ export async function POST(request: NextRequest) {
             type: "error",
             error: classified.message,
             code: classified.code,
-            retryable: classified.retryable,
+            retryable: live ? true : classified.retryable,
             ...(classified.retryAfterMs
               ? { retryAfterMs: classified.retryAfterMs }
               : {}),
@@ -1176,7 +1239,7 @@ export async function POST(request: NextRequest) {
         } finally {
           abortSignal.removeEventListener("abort", onAbort);
           void ttsSession?.close().catch(() => {});
-          controller.close();
+          if (controller.desiredSize !== null) controller.close();
         }
       },
     });

@@ -54,10 +54,10 @@ export default function AiFunctionRow({
   const showInheritedDefaults =
     (scope === "institution" && platformState && onUsePlatformFunctionDefault) ||
     (scope === "class" &&
-      institutionState &&
+      (institutionState || fn.key === "realtime_dialogue") &&
       platformState &&
       onUsePlatformFunctionDefault);
-  const inheritLabel = scope === "class" ? "institution" : "platform";
+  const inheritLabel = scope === "class" && institutionState ? "institution" : "platform";
   const allowInherit =
     scope === "class" ? allowUseInstitutionDefault : allowUsePlatformDefaults;
 
@@ -92,7 +92,7 @@ export default function AiFunctionRow({
           <span className="rounded-md border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
             Coming soon
           </span>
-        ) : eligible.length === 0 ? (
+        ) : eligible.length === 0 && fn.key !== "realtime_dialogue" ? (
           <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-800 dark:text-amber-300">
             Activate a provider
           </span>

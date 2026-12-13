@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Settings } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import {
   formatReasoningLabel,
+  getModelEntry,
   getProviderEntry,
   isProviderActive,
   modelHasReasoningConfig,
@@ -47,6 +48,7 @@ export default function AiFunctionBindingControls({
   onBindingChange,
 }: AiFunctionBindingControlsProps) {
   const [configureOpen, setConfigureOpen] = useState(false);
+  const controlId = useId();
 
   const eligible = modelsEligibleForFunction(parentFnKey, state, scope);
 
@@ -86,6 +88,56 @@ export default function AiFunctionBindingControls({
     if (!canConfigure) return;
     setConfigureOpen(true);
   };
+
+  if (parentFnKey === "realtime_dialogue") {
+    const isLive = Boolean(selectedModel && selectedModel !== "standard");
+    const selectLiveModel = (modelId: string) => {
+      const model = eligible.find((option) => option.id === modelId);
+      if (model) commitBinding({ providerId: model.providerId, modelId: model.id });
+    };
+    return (
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor={controlId}>Conversation mode</Label>
+          <Select
+            value={isLive ? "live" : "standard"}
+            disabled={!canEdit}
+            onValueChange={(mode) => {
+              if (mode === "standard") {
+                commitBinding({ providerId: "google", modelId: "standard" });
+              } else if (eligible[0]) {
+                selectLiveModel(eligible[0].id);
+              }
+            }}
+          >
+            <SelectTrigger id={controlId}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="standard">Standard</SelectItem>
+              <SelectItem value="live" disabled={!eligible.length}>Live</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {isLive && (
+          <div className="space-y-2">
+            <Label htmlFor={`${controlId}-model`}>Model</Label>
+            <Select value={selectedModel} onValueChange={selectLiveModel} disabled={!canEdit || !eligible.length}>
+              <SelectTrigger id={`${controlId}-model`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {!eligible.some((model) => model.id === selectedModel) && (
+                  <SelectItem value={selectedModel} disabled>
+                    {getModelEntry(selectedModel)?.label ?? selectedModel} (unavailable)
+                  </SelectItem>
+                )}
+                {eligible.map((model) => (
+                  <SelectItem key={model.id} value={model.id}>{model.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">

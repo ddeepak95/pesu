@@ -104,7 +104,7 @@ export default function AiInstitutionFunctionDefaultSection({
 
       {usesInherited && allowUsePlatformDefaults ? (
         <p className="text-sm text-muted-foreground">
-          {effectiveBinding && providerLabel && modelLabel ? (
+          {fn.key === "realtime_dialogue" && (!effectiveBinding || effectiveBinding.modelId === "standard") ? "Standard" : effectiveBinding && providerLabel && modelLabel ? (
             <>
               Using {inheritLabel} assignment: {providerLabel} · {modelLabel}
               {reasoningLabel ? ` · reasoning ${reasoningLabel}` : ""}

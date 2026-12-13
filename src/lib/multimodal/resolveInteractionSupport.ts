@@ -1,15 +1,13 @@
+import { conversationMode, GEMINI_LIVE_MODEL } from "@/lib/multimodal/conversationMode";
 import "server-only";
 
 import { parseAppFunctionKey } from "@/lib/ai/catalog/appFunctions";
 import {
-  buildEffectiveCatalogRuntimeState,
+  loadConversationCatalog,
   getProviderApiKey,
   resolveCatalogFunctionBinding,
 } from "@/lib/ai/catalog/buildEffectiveRuntime";
 import { getModelEntry, modelSupportsTasks } from "@/lib/ai/catalog/helpers";
-import { PLATFORM_SCOPE_ID } from "@/lib/ai/credentials/constants";
-import { getCatalogSecretsForScope } from "@/lib/queries/aiCatalog";
-import { createServiceRoleClient } from "@/lib/supabase-server";
 
 export interface MultimodalInteractionSupport {
   /**
@@ -42,30 +40,8 @@ export interface MultimodalInteractionSupport {
 export async function resolveInteractionSupportForClass(
   classDbId: string | null,
 ): Promise<MultimodalInteractionSupport> {
-  const service = createServiceRoleClient();
-
-  const { data: classRow, error: classError } = classDbId ? await service
-    .from("classes")
-    .select("institution_id")
-    .eq("id", classDbId)
-    .maybeSingle() : { data: null, error: null };
-  if (classError) throw classError;
-  const institutionId = classRow?.institution_id as string | undefined;
-
-  const [platformSecrets, institutionSecrets, classSecrets] = await Promise.all([
-    getCatalogSecretsForScope(service, "platform", PLATFORM_SCOPE_ID),
-    institutionId
-      ? getCatalogSecretsForScope(service, "institution", institutionId)
-      : Promise.resolve(null),
-    classDbId ? getCatalogSecretsForScope(service, "class", classDbId) : null,
-  ]);
-
-  const runtime = buildEffectiveCatalogRuntimeState(
-    platformSecrets,
-    institutionSecrets,
-    classSecrets,
-  );
-
+  const runtime = await loadConversationCatalog(classDbId);
+  const live = conversationMode(runtime.functions.realtime_dialogue) === GEMINI_LIVE_MODEL && Boolean(getProviderApiKey(runtime, "google"));
   // Direct audio input: chat model declares the `audio_input` task.
   const { parentKey, subKey } = parseAppFunctionKey("text.chat_tutoring");
   const chatBinding = resolveCatalogFunctionBinding(runtime, parentKey, subKey);
@@ -95,8 +71,8 @@ export async function resolveInteractionSupportForClass(
   }
 
   return {
-    audioInputSupported,
+    audioInputSupported: audioInputSupported || live,
     sttSupported,
-    audioInputAvailable: sttSupported || audioInputSupported,
+    audioInputAvailable: live || sttSupported || audioInputSupported,
   };
 }
