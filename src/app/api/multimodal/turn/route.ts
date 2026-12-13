@@ -1,4 +1,4 @@
-import { speechPhraseLength } from "@/lib/multimodal/speechPhraseLength";
+import { bufferTurnSpeech } from "@/lib/multimodal/bufferTurnSpeech";
 import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalogConfig";
 import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
@@ -152,13 +152,6 @@ interface MultimodalTurnRequestBody {
    */
   latestUserTranscriptAiMetadata?: ChatMessageAiMetadata;
   latestUserTranscriptInvocationId?: string | null;
-}
-
-function shouldFlushFallbackTtsChunk(buffer: string): boolean {
-  const trimmed = buffer.trim();
-  if (!trimmed) return false;
-  if (trimmed.length >= 120) return true;
-  return /[.!?]["')\]]?\s*$/.test(trimmed);
 }
 
 export async function POST(request: NextRequest) {
@@ -524,7 +517,6 @@ export async function POST(request: NextRequest) {
         let lastStreamResult: ReturnType<typeof handle.streamTurn> | null = null;
         let ttsSession: MeteredTtsSession | null = null;
         let speechStartSent = false;
-        let pendingFallbackTts = "";
         let audioPump: Promise<void> | null = null;
         let aborted = false;
 
@@ -580,28 +572,19 @@ export async function POST(request: NextRequest) {
 
         };
 
-        const pushFallbackTtsDelta = async (delta: string) => {
-          pendingFallbackTts += delta;
-          if (ttsEntry.providerId === "google") {
-            let length = speechPhraseLength(pendingFallbackTts);
-            while (length > 0 && !aborted) {
-              const phrase = pendingFallbackTts.slice(0, length);
-              pendingFallbackTts = pendingFallbackTts.slice(length);
-              if (phrase.trim()) await flushFallbackTts(phrase, true);
-              length = speechPhraseLength(pendingFallbackTts);
-            }
-          } else if (shouldFlushFallbackTtsChunk(pendingFallbackTts)) {
-            const flushText = pendingFallbackTts;
-            pendingFallbackTts = "";
-            await flushFallbackTts(flushText, true);
-          }
-        };
+        const fallbackSpeech = bufferTurnSpeech(ttsEntry.providerId, flushFallbackTts);
 
         const finalizeFallbackTts = async () => {
           if (suppressAutoTts) return;
-          if (pendingFallbackTts.trim()) {
-            await flushFallbackTts(pendingFallbackTts, false);
-            pendingFallbackTts = "";
+          try {
+            await fallbackSpeech.finish();
+          } catch (error) {
+            if (!aborted) {
+              const { code } = classifyAiError(error);
+              console.warn("[multimodal/turn] Tutor speech failed", ttsEntry.providerId, code);
+              enqueue({ type: "speech_error", code });
+            }
+            return;
           }
           if (speechStartSent && !aborted) {
             enqueue({ type: "speech_end", index: 0 });
@@ -622,7 +605,7 @@ export async function POST(request: NextRequest) {
           if (useStreamingWs && ttsSession) {
             ttsSession.pushText(delta, { continueGeneration: true });
           } else {
-            await pushFallbackTtsDelta(delta);
+            await fallbackSpeech.append(delta);
           }
         };
 

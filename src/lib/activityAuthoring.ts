@@ -55,13 +55,15 @@ const questionContent = z.strictObject({
   question_focus: z.string().optional(),
   rubric: z.array(z.object({ item: z.string().trim().min(1), points: positive })).min(1),
 });
+const newQuestion = z.object({ id: z.null(), content: questionContent });
+
 export const authoringResponse = z.object({
   summary: z.string().trim().min(1).max(12000),
   changes: z.object({
     templateId: z.guid().nullish(),
     settings: settings.nullish(),
     questions: z.array(z.union([
-      z.object({ id: z.null(), content: questionContent }),
+      newQuestion,
       z.object({ id: z.string(), content: questionContent.partial().extend({
         prompt: questionContent.shape.prompt.nullish(),
         expected_answer: questionContent.shape.expected_answer.nullish(),
@@ -70,6 +72,22 @@ export const authoringResponse = z.object({
     ])).nullish(),
   }).nullable(),
 });
+// A blank create form has no existing question IDs to preserve or patch.
+export const initialActivityResponse = authoringResponse.extend({
+  changes: authoringResponse.shape.changes.unwrap().extend({
+    questions: z.array(newQuestion).min(1),
+  }).nullable(),
+});
+
+export function questionsForAuthoring(questions: Question[], mode: "create" | "edit" | "view") {
+  if (mode !== "create") return questions;
+  return questions.filter(q =>
+    q.prompt.trim() || q.question_focus?.trim() || q.expected_answer?.trim() ||
+    q.supporting_content?.trim() || q.total_points || q.dynamic_prompt || q.dynamic_rubric ||
+    q.rubric.some(r => r.item.trim() || r.points)
+  );
+}
+
 export type AuthoringChanges = NonNullable<z.infer<typeof authoringResponse>["changes"]>;
 
 export function applyQuestionChanges(previous: Question[], edits: AuthoringChanges["questions"]): Question[] {

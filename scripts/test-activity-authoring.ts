@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyQuestionChanges, authoringResponse } from "../src/lib/activityAuthoring";
+import { applyQuestionChanges, authoringResponse, initialActivityResponse, questionsForAuthoring } from "../src/lib/activityAuthoring";
 
 const content = {
   prompt: "What is one half of eight?", expected_answer: "Four", supporting_content: "",
@@ -66,4 +66,24 @@ test("invalid rubric points, unrecognized IDs and duplicate IDs are rejected", (
   assert.equal(authoringResponse.safeParse({ summary: "Invalid",
     changes: { settings: {}, questions: [{ id: null, content: { ...content, rubric: [{ item: "Reasoning", points: 0 }] } }] },
   }).success, false);
+});
+
+test("Magic Create replaces the empty editor row with complete generated questions", () => {
+  const blank = { id: "starter", order: 0, prompt: "", expected_answer: "", supporting_content: "",
+    rubric: [{ item: "", points: 0 }], total_points: 0 };
+  assert.deepEqual(questionsForAuthoring([blank], "create"), []);
+  const response = (questions?: unknown[]) => ({ summary: "Created", changes: { questions } });
+  for (const edits of [undefined, [], [{ id: blank.id, content: null }]]) {
+    assert.equal(initialActivityResponse.safeParse(response(edits)).success, false);
+  }
+  const fields = { prompt: content.prompt, expected_answer: content.expected_answer, rubric: content.rubric };
+  const result = initialActivityResponse.parse(response([{ id: null, content: fields }]));
+  const questions = applyQuestionChanges([blank], result.changes?.questions);
+  assert.equal(questions.length, 1);
+  assert.equal(questions[0].prompt, content.prompt);
+  assert.equal(questions[0].total_points, 3);
+  assert.ok(initialActivityResponse.safeParse({ summary: "Which topic?", changes: null }).success);
+  const partial = { ...blank, supporting_content: "Teacher notes" };
+  assert.deepEqual(questionsForAuthoring([partial], "create"), [partial]);
+  assert.deepEqual(questionsForAuthoring([blank], "edit"), [blank]);
 });

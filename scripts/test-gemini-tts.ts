@@ -1,4 +1,4 @@
-import { speechPhraseLength } from "../src/lib/multimodal/speechPhraseLength";
+import { bufferTurnSpeech } from "../src/lib/multimodal/bufferTurnSpeech";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { geminiTtsProvider } from "../src/lib/konvo-voice/speech/providers/google/interactions";
@@ -42,19 +42,25 @@ test("a stream ending after audio without provider completion fails", async t =>
   }, /before completion/);
 });
 
-test("streamed text retains whole words and the final unpunctuated phrase", () => {
-  const text = "Describe ".repeat(13) + "photosynthesis in your own words. Then give an example";
-  let pending = "";
-  const phrases: string[] = [];
-  for (const char of text) {
-    pending += char;
-    const length = speechPhraseLength(pending);
-    if (length) {
-      phrases.push(pending.slice(0, length).trim());
-      pending = pending.slice(length);
-    }
-  }
-  phrases.push(pending.trim());
-  assert.equal(phrases.join(" "), text);
-  assert.equal(phrases.at(-1), "Then give an example");
+test("a streamed Gemini tutor reply uses one speech request with the complete text", async () => {
+  const requests: string[] = [];
+  const speech = bufferTurnSpeech("google", async text => { requests.push(text); });
+  const reply = "Describe ".repeat(20) + "photosynthesis. What is the role of sunlight? Explain";
+  for (const character of reply) await speech.append(character);
+  assert.deepEqual(requests, []);
+  await speech.finish();
+  await speech.finish();
+  assert.deepEqual(requests, [reply]);
+});
+
+test("a rate-limited Gemini reply does not retry each phrase", async () => {
+  let requests = 0;
+  const speech = bufferTurnSpeech("google", async () => {
+    requests++;
+    throw Object.assign(new Error("Rate limited"), { statusCode: 429 });
+  });
+  await speech.append("First sentence. ");
+  await speech.append("Second sentence.");
+  await assert.rejects(speech.finish(), { statusCode: 429 });
+  assert.equal(requests, 1);
 });

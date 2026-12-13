@@ -14,6 +14,7 @@ import type { TtsConfig } from "./ActionCard";
 export function useOnDemandTts(ttsConfig?: TtsConfig) {
   const [isPlaying, setIsPlaying] = React.useState(false);
   const [error, setError] = React.useState(false);
+  const requesting = React.useRef(false);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
 
   const stop = React.useCallback(() => {
@@ -26,13 +27,14 @@ export function useOnDemandTts(ttsConfig?: TtsConfig) {
 
   const play = React.useCallback(
     async (text: string) => {
-      if (!ttsConfig || !text.trim()) return;
+      if (!ttsConfig || !text.trim() || requesting.current) return;
 
       if (audioRef.current && !audioRef.current.paused) {
         stop();
         return;
       }
 
+      requesting.current = true;
       setError(false);
       try {
         const res = await fetch("/api/multimodal/tts", {
@@ -118,10 +120,12 @@ export function useOnDemandTts(ttsConfig?: TtsConfig) {
           audioRef.current = null;
         };
         setIsPlaying(true);
-        void audio.play();
+        await audio.play();
       } catch {
         setError(true);
         setIsPlaying(false);
+      } finally {
+        requesting.current = false;
       }
     },
     [ttsConfig, stop],

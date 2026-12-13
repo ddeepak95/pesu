@@ -7,13 +7,13 @@ import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalo
 import { INTERACTIVE_MAX_ATTEMPTS } from "@/lib/ai/retry";
 import { quotaExceededResponse } from "@/lib/ai/metering/quota";
 import { listAvailableTemplatesForClass } from "@/lib/queries/activityTemplates";
-import { authoringResponse } from "@/lib/activityAuthoring";
+import { authoringResponse, initialActivityResponse } from "@/lib/activityAuthoring";
 import { getAppLocaleTags } from "@/lib/locales";
 
 const requestSchema = z.object({
   classId: z.guid(), prompt: z.string().trim().min(1).max(12000),
   mode: z.enum(["create", "edit"]).default("create"),
-  form: z.object({ title: z.string() }).passthrough(),
+  form: z.object({ title: z.string(), questions: z.array(z.unknown()).optional() }).passthrough(),
   history: z.array(z.object({ prompt: z.string().max(12000), reply: z.string().max(12000) })).max(12),
 });
 
@@ -32,12 +32,13 @@ export async function POST(request: Request) {
       getClassLearnerPrompt(supabase, classId),
     ]);
     if (mode === "create" && !templates.length) return NextResponse.json({ error: "Enable an activity template for this class first." }, { status: 409 });
-    const instruction = mode === "edit" || history.length > 0
+    const needsQuestions = mode === "create" && form.questions?.length === 0;
+    const instruction = !needsQuestions && (mode === "edit" || history.length > 0)
       ? "Revise the supplied activity. Preserve the existing template, questions, rubric scores, and settings unless the teacher asks to change them. Omit templateId unless switching to an available template."
       : "Create an activity from the teacher's request. Choose an available template and supply a title, learner instructions, questions, expected answers, and scored rubrics. Unless the teacher specifies otherwise, use 1 question, 3 measurable rubric criteria per question, and 10 points across the whole activity.";
     const result = await runWithAiContext({ userId: user.id, classId }, async () => {
       const model = await resolveMeteredModel({ appFunctionKey: "text.activity_authoring", context: { classDbId: classId } });
-      return model.generateStructured({ schema: authoringResponse, maxRetries: INTERACTIVE_MAX_ATTEMPTS, schemaName: "activityAuthoring", messages: [
+      return model.generateStructured({ schema: needsQuestions ? initialActivityResponse : authoringResponse, maxRetries: INTERACTIVE_MAX_ATTEMPTS, schemaName: "activityAuthoring", messages: [
         { role: "system", content: `${instruction} Write concisely in language appropriate to the learners. Assign positive whole points to each criterion that add up to the requested total.
 
 Use settings.studentInstructions for directions to learners. The selected activity template already provides the AI tutor's system prompt. Use settings.sharedContext for any additional guidance the teacher wants the tutor to follow during the conversation. Preserve existing context unless the teacher asks to change or remove it.

@@ -97,7 +97,7 @@ type MultimodalTurnEvent =
   | { type: "text-delta"; content: string }
   | { type: "end_conversation" }
   | { type: "speech_start"; index?: number; sampleRate?: number }
-  | { type: "speech_error" }
+  | { type: "speech_error"; code?: string }
   | { type: "speech_chunk"; index?: number; base64: string }
   | { type: "speech_end"; index?: number }
   | {
@@ -873,7 +873,8 @@ export function MultimodalInputArea({
       let interrupted = false;
       const pcmChunks: Uint8Array[] = [];
       let speechSegmentPrepared = false;
-      let speechSegmentEnded = false;
+      let speechComplete = false;
+      let speechFailed = false;
       let assistantText = "";
       let didEndConversation = false;
 
@@ -911,7 +912,7 @@ export function MultimodalInputArea({
       // double-persist.
       let botAudioPersisted = false;
       const persistBotAudioIfAny = () => {
-        if (botAudioPersisted) return;
+        if (botAudioPersisted || speechFailed || (!speechComplete && !interrupted)) return;
         const totalBytes = pcmChunks.reduce((sum, chunk) => sum + chunk.length, 0);
         if (totalBytes === 0) return;
         botAudioPersisted = true;
@@ -1172,7 +1173,12 @@ export function MultimodalInputArea({
               "No speech detected. Try speaking louder and closer to the mic.",
             );
           } else if (event.type === "speech_error") {
-            showWarningToast("Tutor audio could not be generated for this reply.");
+            speechFailed = true;
+            showWarningToast(event.code === "RATE_LIMITED"
+              ? "The speech provider reached its rate limit. The written reply is available."
+              : "Tutor audio could not be generated for this reply.");
+          } else if (event.type === "speech_end") {
+            speechComplete = true;
           } else if (event.type === "speech_start") {
             setIsReconnecting(false);
             if (typeof event.sampleRate === "number" && event.sampleRate > 0) {
@@ -1220,8 +1226,10 @@ export function MultimodalInputArea({
         if (turnInterrupted()) {
           interrupted = true;
         }
-        if (speechSegmentPrepared && !speechSegmentEnded && !turnInterrupted()) {
-          speechSegmentEnded = true;
+        if (speechSegmentPrepared && !turnInterrupted()) {
+          if (!speechComplete && !speechFailed) {
+            showWarningToast("Tutor audio ended before the reply was complete.");
+          }
           await playback.endSegment(0);
         }
         if (ttsStarted && !turnInterrupted()) {

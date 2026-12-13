@@ -4,7 +4,7 @@ import { ContentEditorTabs } from "@/components/Shared/ContentEditorTabs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isKnownLocale } from "@/lib/locales";
 import { MagicCreate } from "./MagicCreate";
-import { applyQuestionChanges, type AuthoringTurn, type AuthoringChanges } from "@/lib/activityAuthoring";
+import { applyQuestionChanges, questionsForAuthoring, type AuthoringTurn, type AuthoringChanges } from "@/lib/activityAuthoring";
 import { useActivityAuthoringHistory } from "@/hooks/swr/useActivityAuthoringHistory";
 import Link from "next/link";
 import { useTrackedRouter } from "@/hooks/useTrackedRouter";
@@ -1248,7 +1248,7 @@ export default function AssignmentForm({
       : { defaultValue: "content" as const };
 
   const magicCreate = classDbId && mode !== "view" && (
-    <MagicCreate classId={classDbId} mode={mode} getForm={() => ({ ...buildSubmitData(mode === "create" || initialIsDraft), authoringTurns: undefined, sharedContext, questions, audioCapabilities: audioInputSupportQuery.data, supportedLocales })}
+    <MagicCreate classId={classDbId} mode={mode} getForm={() => ({ ...buildSubmitData(mode === "create" || initialIsDraft), authoringTurns: undefined, sharedContext, questions: questionsForAuthoring(questions, mode), audioCapabilities: audioInputSupportQuery.data, supportedLocales })}
       pending={authoringPending} setPending={setAuthoringPending} turns={turns} disabled={loading || !templatesLoaded || (!!authoringAssignmentId && !history.data)}
       apply={applyAuthoringChanges} append={turn => setNewTurns(prev => [...prev, turn])} />
   );
