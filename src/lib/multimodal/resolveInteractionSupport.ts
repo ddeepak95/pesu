@@ -40,15 +40,15 @@ export interface MultimodalInteractionSupport {
  * dev-docs/multimodal-interaction-config-plan.md §3g and this feature's plan.
  */
 export async function resolveInteractionSupportForClass(
-  classDbId: string,
+  classDbId: string | null,
 ): Promise<MultimodalInteractionSupport> {
   const service = createServiceRoleClient();
 
-  const { data: classRow, error: classError } = await service
+  const { data: classRow, error: classError } = classDbId ? await service
     .from("classes")
     .select("institution_id")
     .eq("id", classDbId)
-    .maybeSingle();
+    .maybeSingle() : { data: null, error: null };
   if (classError) throw classError;
   const institutionId = classRow?.institution_id as string | undefined;
 
@@ -57,7 +57,7 @@ export async function resolveInteractionSupportForClass(
     institutionId
       ? getCatalogSecretsForScope(service, "institution", institutionId)
       : Promise.resolve(null),
-    getCatalogSecretsForScope(service, "class", classDbId),
+    classDbId ? getCatalogSecretsForScope(service, "class", classDbId) : null,
   ]);
 
   const runtime = buildEffectiveCatalogRuntimeState(

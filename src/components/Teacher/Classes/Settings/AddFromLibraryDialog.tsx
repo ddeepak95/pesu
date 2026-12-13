@@ -338,7 +338,7 @@ export default function AddFromLibraryDialog({
                     <div className="flex shrink-0 items-center gap-1">
                       <Button variant="ghost" size="sm" asChild>
                         <a
-                          href={`/activity-templates/${t.id}/preview`}
+                          href={`/activity-templates/${t.id}/preview${scope.kind === "class" ? `?classDbId=${scope.classId}` : ""}`}
                           target="_blank"
                           rel="noopener noreferrer"
                         >

@@ -22,7 +22,7 @@ const SCOPE_LABEL: Record<TemplateOwnerScope, string> = {
 
 /**
  * Scope-neutral, read-only rendering of a template. Reuses `TemplateEditor` in
- * `readOnly` mode (no sticky footer) so a viewed template reads identically to
+ * `readOnly` mode so a viewed template reads identically to
  * how its author edits it. Shared by the preview page
  * (`/activity-templates/[id]/preview`) and the in-list View dialog — neither
  * carries any library-specific chrome (no "My Templates" back-link or clone
@@ -30,8 +30,10 @@ const SCOPE_LABEL: Record<TemplateOwnerScope, string> = {
  */
 export function TemplateReadOnly({
   template,
+  classDbId,
 }: {
   template: ActivityTemplateRow;
+  classDbId?: string;
 }) {
   const mock = rowToMockTemplate(template);
   const [copied, setCopied] = useState(false);
@@ -99,6 +101,8 @@ export function TemplateReadOnly({
 
   return (
     <TemplateEditor
+      classDbId={classDbId}
+      sourceDefinition={template.definition}
       template={mock}
       isNew={false}
       readOnly

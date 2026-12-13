@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { getStorageBucket } from "@/lib/firebase-admin";
+import { readParsedSubmissionFile } from "@/lib/readParsedSubmissionFile";
 
 /**
  * Fetch and format parsed markdown content for all processed files in a submission.
@@ -39,15 +39,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ content: "" });
     }
 
-    const bucket = getStorageBucket();
     const sections: string[] = [];
 
     for (const file of files) {
       try {
-        const url = new URL(file.parsed_content_url);
-        const storagePath = url.pathname.replace(`/${bucket.name}/`, "");
-        const [buffer] = await bucket.file(storagePath).download();
-        const markdown = buffer.toString("utf-8");
+        const markdown = await readParsedSubmissionFile(supabase, file);
         sections.push(`### ${file.filename}\n${markdown}`);
       } catch (downloadErr) {
         console.warn(

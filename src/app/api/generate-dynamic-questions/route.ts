@@ -1,7 +1,7 @@
 import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { getStorageBucket } from "@/lib/firebase-admin";
+import { readParsedSubmissionFile } from "@/lib/readParsedSubmissionFile";
 import {
   Question,
   RubricItem,
@@ -85,15 +85,11 @@ async function fetchSubmissionFileContent(
 
   if (error || !files || files.length === 0) return "";
 
-  const bucket = getStorageBucket();
   const sections: string[] = [];
 
   for (const file of files) {
     try {
-      const url = new URL(file.parsed_content_url);
-      const storagePath = url.pathname.replace(`/${bucket.name}/`, "");
-      const [buffer] = await bucket.file(storagePath).download();
-      const markdown = buffer.toString("utf-8");
+      const markdown = await readParsedSubmissionFile(supabase, file);
       sections.push(`### ${file.filename}\n${markdown}`);
     } catch {
       console.warn(`Failed to download parsed content for file ${file.id}`);
@@ -255,6 +251,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if ((assignmentId.startsWith("tp-") || submissionId?.startsWith("tp-")) && assignmentId !== submissionId) {
+      return NextResponse.json({ error: "Preview session mismatch" }, { status: 400 });
+    }
     const supabase = await createServerSupabaseClient();
 
     const { data: assignment, error: assignmentError } = await supabase
@@ -379,7 +378,7 @@ export async function POST(request: NextRequest) {
     };
 
     const classDbId = await getClassDbIdForAssignment(supabase, assignmentId);
-    if (!classDbId) {
+    if (classDbId === undefined) {
       return NextResponse.json(
         { error: "Assignment not found" },
         { status: 404 },

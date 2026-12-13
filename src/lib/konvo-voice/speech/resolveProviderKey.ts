@@ -65,10 +65,11 @@ async function loadClassAndInstitutionForAssignment(assignmentId: string): Promi
   const service = createServiceRoleClient();
   const { data: assignment, error: assignmentError } = await service
     .from("assignments")
-    .select("class_id")
+    .select("class_id,status")
     .eq("assignment_id", assignmentId)
     .maybeSingle();
   if (assignmentError) throw assignmentError;
+  if (!assignment || (!assignment.class_id && assignment.status !== "template_preview")) throw new Error("Assignment unavailable");
   const classDbId = (assignment?.class_id as string | null) ?? null;
   if (!classDbId) {
     return { classDbId: null, institutionId: null };
@@ -101,7 +102,7 @@ export async function resolveProviderApiKeyForAssignment(
     pending = (async () => {
       const { classDbId, institutionId } =
         await loadClassAndInstitutionForAssignment(assignmentId);
-      if (!classDbId) return null;
+
 
       const service = createServiceRoleClient();
       const [platformSecrets, institutionSecrets, classSecrets] = await Promise.all([
@@ -109,7 +110,7 @@ export async function resolveProviderApiKeyForAssignment(
         institutionId
           ? getCatalogSecretsForScope(service, "institution", institutionId)
           : Promise.resolve(null),
-        getCatalogSecretsForScope(service, "class", classDbId),
+        classDbId ? getCatalogSecretsForScope(service, "class", classDbId) : null,
       ]);
 
       const runtime = buildEffectiveCatalogRuntimeState(

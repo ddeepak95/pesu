@@ -2,16 +2,19 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Eye, RotateCcw, X } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 const subscribe = () => () => {};
 export function StudentPreviewOverlay({
   children,
+  modal = false,
   onExit,
   onRestart,
   restartDisabled,
   restarting,
 }: {
   children: ReactNode;
+  modal?: boolean;
   onExit: () => void;
   onRestart: () => void;
   restartDisabled?: boolean;
@@ -33,11 +36,11 @@ export function StudentPreviewOverlay({
     };
   }, []);
   if (!mounted) return null;
-  return createPortal(
+  const screen = (
     <div
       className="grain-canvas fixed inset-0 z-50 flex flex-col bg-canvas"
-      role="dialog"
-      aria-modal="true"
+      role={modal ? undefined : "dialog"}
+      aria-modal={modal ? undefined : true}
       aria-label="Preview as Student"
     >
       <div className="flex items-center justify-between gap-3 border-b bg-muted/40 px-4 py-3 sm:px-6">
@@ -63,7 +66,12 @@ export function StudentPreviewOverlay({
         </div>
       </div>
       {children}
-    </div>,
-    document.body,
+    </div>
   );
+  if (modal) return <Dialog open onOpenChange={open => { if (!open) onExit(); }}>
+    <DialogContent aria-describedby={undefined} className="!inset-0 !flex !h-dvh !w-screen !max-w-none !translate-x-0 !translate-y-0 flex-col overflow-hidden border-0 p-0 [&>button:last-child]:hidden">
+      <DialogTitle className="sr-only">Preview Activity</DialogTitle>{screen}
+    </DialogContent>
+  </Dialog>;
+  return createPortal(screen, document.body);
 }

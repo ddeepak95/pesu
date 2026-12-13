@@ -30,7 +30,7 @@ export async function GET(
     const { data: fileRecord, error: fetchError } = await supabase
       .from("submission_files")
       .select(
-        "id, storage_path, filename, mime_type, parsed_content_url, processing_status",
+        "id, submission_id, storage_path, filename, mime_type, parsed_content_url, processing_status",
       )
       .eq("id", fileId)
       .single();
@@ -42,6 +42,9 @@ export async function GET(
       );
     }
 
+    if (fileRecord.submission_id.startsWith("tp-")) {
+      return NextResponse.json({ url: "/api/activity-templates/preview-files/" + fileId + (wantParsed ? "?type=parsed" : "") });
+    }
     const bucket = getStorageBucket();
     let storagePath: string;
     let disposition: string;
@@ -113,23 +116,25 @@ export async function DELETE(
       );
     }
 
-    const bucket = getStorageBucket();
+    if (!fileRecord.submission_id.startsWith("tp-")) {
+      const bucket = getStorageBucket();
 
-    // Delete original file from GCS
-    try {
-      await bucket.file(fileRecord.storage_path).delete();
-    } catch (gcsErr) {
-      console.warn("GCS delete warning (original may not exist):", gcsErr);
-    }
-
-    // Delete parsed markdown from GCS if it exists
-    if (fileRecord.parsed_content_url) {
+      // Delete original file from GCS
       try {
-        const parsedUrl = new URL(fileRecord.parsed_content_url);
-        const parsedPath = parsedUrl.pathname.replace(`/${bucket.name}/`, "");
-        await bucket.file(parsedPath).delete();
+        await bucket.file(fileRecord.storage_path).delete();
       } catch (gcsErr) {
-        console.warn("GCS delete warning (parsed may not exist):", gcsErr);
+        console.warn("GCS delete warning (original may not exist):", gcsErr);
+      }
+
+      // Delete parsed markdown from GCS if it exists
+      if (fileRecord.parsed_content_url) {
+        try {
+          const parsedUrl = new URL(fileRecord.parsed_content_url);
+          const parsedPath = parsedUrl.pathname.replace(`/${bucket.name}/`, "");
+          await bucket.file(parsedPath).delete();
+        } catch (gcsErr) {
+          console.warn("GCS delete warning (parsed may not exist):", gcsErr);
+        }
       }
     }
 

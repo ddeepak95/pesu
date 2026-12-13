@@ -257,9 +257,12 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
+    if ((assignmentId.startsWith("tp-") || submissionId?.startsWith("tp-")) && assignmentId !== submissionId) {
+      return NextResponse.json({ error: "Preview session mismatch" }, { status: 400 });
+    }
     const supabase = await createServerSupabaseClient();
     const classDbId = await getClassDbIdForAssignment(supabase, assignmentId);
-    if (!classDbId) {
+    if (classDbId === undefined) {
       return NextResponse.json(
         { error: "Assignment not found" },
         { status: 404 },
@@ -339,8 +342,8 @@ export async function POST(request: NextRequest) {
 
     let documentContext = "";
     const { data: documentAssignment } = await createServiceRoleClient().from("assignments")
-      .select("activity_template_id").eq("assignment_id", assignmentId).maybeSingle();
-    if (documentAssignment?.activity_template_id === DOCUMENT_GUIDED_TEMPLATE_ID) {
+      .select("activity_template_id,preview_source_id").eq("assignment_id", assignmentId).maybeSingle();
+    if ((assignmentId.startsWith("tp-") ? documentAssignment?.preview_source_id : documentAssignment?.activity_template_id) === DOCUMENT_GUIDED_TEMPLATE_ID) {
       if (directAudioAttached) {
         return NextResponse.json({ error: "Document-guided activities require transcribed audio so the latest question can be matched to the document." }, { status: 409 });
       }

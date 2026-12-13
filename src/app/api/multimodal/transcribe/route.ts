@@ -115,6 +115,9 @@ export async function POST(request: NextRequest) {
       typeof submissionIdRaw === "string" && submissionIdRaw.trim()
         ? submissionIdRaw.trim()
         : null;
+    if ((assignmentId?.startsWith("tp-") || submissionId?.startsWith("tp-")) && assignmentId !== submissionId) {
+      return NextResponse.json({ error: "Preview session mismatch" }, { status: 400 });
+    }
     const questionOrderRaw = formData.get("questionOrder");
     const parsedQuestionOrder =
       typeof questionOrderRaw === "string" ? Number.parseInt(questionOrderRaw, 10) : NaN;
@@ -136,6 +139,7 @@ export async function POST(request: NextRequest) {
     const classDbId = assignmentId
       ? await getClassDbIdForAssignment(supabase, assignmentId)
       : null;
+    if (classDbId === undefined) return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
     const {
       data: { user },
     } = await supabase.auth.getUser();

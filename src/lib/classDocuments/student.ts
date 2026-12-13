@@ -13,9 +13,10 @@ export async function authorizedDocumentActivity(assignmentId: string, submissio
   if (!assignmentId || !submissionId) return null;
   const db = createServiceRoleClient();
   const { data: assignment } = await db.from("assignments")
-    .select("id, assignment_id, is_public, activity_template_id")
+    .select("id, assignment_id, is_public, activity_template_id, preview_source_id, created_by, created_at")
     .eq("assignment_id", assignmentId).maybeSingle();
-  if (!assignment || assignment.activity_template_id !== DOCUMENT_GUIDED_TEMPLATE_ID) return null;
+  if (!assignment || (assignmentId.startsWith("tp-") ? assignment.preview_source_id : assignment.activity_template_id) !== DOCUMENT_GUIDED_TEMPLATE_ID) return null;
+  if (assignmentId.startsWith("tp-") && (userId !== assignment.created_by || Date.now() - Date.parse(assignment.created_at) >= 7200000)) return null;
   const { data: submission } = await db.from("submissions")
     .select("submission_id, assignment_id, student_id")
     .eq("submission_id", submissionId).eq("assignment_id", assignmentId).maybeSingle();

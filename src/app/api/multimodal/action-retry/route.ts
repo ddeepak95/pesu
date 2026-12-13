@@ -75,6 +75,9 @@ export async function POST(request: NextRequest) {
     }
     const action = parsedInput.data;
 
+    if ((assignmentId.startsWith("tp-") || submissionId?.startsWith("tp-")) && assignmentId !== submissionId) {
+      return NextResponse.json({ error: "Preview session mismatch" }, { status: 400 });
+    }
     const supabase = await createServerSupabaseClient();
 
     if (submissionId) {
@@ -86,7 +89,7 @@ export async function POST(request: NextRequest) {
     }
 
     const classDbId = await getClassDbIdForAssignment(supabase, assignmentId);
-    if (!classDbId) {
+    if (classDbId === undefined) {
       return NextResponse.json(
         { error: "Assignment not found" },
         { status: 404 },

@@ -63,8 +63,14 @@ export async function parseSubmissionFile(fileId: string): Promise<void> {
     .eq("id", fileId);
 
   try {
-    const bucket = getStorageBucket();
-    const [fileBuffer] = await bucket.file(record.storage_path).download();
+    const preview = record.submission_id.startsWith("tp-");
+    let fileBuffer: Buffer;
+    if (preview) {
+      const { data } = await supabase.from("template_preview_files").select("content").eq("file_id", fileId).single().throwOnError();
+      fileBuffer = Buffer.from(data!.content, "base64");
+    } else {
+      [fileBuffer] = await getStorageBucket().file(record.storage_path).download();
+    }
 
     let mdText: string;
     if (isPdf) {
@@ -77,10 +83,16 @@ export async function parseSubmissionFile(fileId: string): Promise<void> {
       mdText = nameLower.endsWith(".py") ? `\`\`\`python\n${text}\n\`\`\`` : text;
     }
 
-    const parsedPath = `parsed-content/${record.assignment_id}/${record.submission_id}/${fileId}.md`;
-    await bucket.file(parsedPath).save(mdText, { contentType: "text/markdown" });
-
-    const parsedUrl = `https://storage.googleapis.com/${bucket.name}/${parsedPath}`;
+    let parsedUrl: string;
+    if (preview) {
+      await supabase.from("template_preview_files").update({ markdown: mdText }).eq("file_id", fileId).throwOnError();
+      parsedUrl = "preview-file:" + fileId;
+    } else {
+      const bucket = getStorageBucket();
+      const parsedPath = `parsed-content/${record.assignment_id}/${record.submission_id}/${fileId}.md`;
+      await bucket.file(parsedPath).save(mdText, { contentType: "text/markdown" });
+      parsedUrl = `https://storage.googleapis.com/${bucket.name}/${parsedPath}`;
+    }
 
     await supabase
       .from("submission_files")

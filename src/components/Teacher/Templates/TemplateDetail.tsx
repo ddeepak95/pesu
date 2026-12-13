@@ -118,6 +118,7 @@ export function TemplateDetail({
 
   return (
     <TemplateEditor
+      sourceDefinition={template?.definition}
       template={mock}
       isNew={false}
       readOnly

@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (fileSize > MAX_FILE_SIZE) {
+    if (!Number.isSafeInteger(fileSize) || fileSize < 0 || fileSize > MAX_FILE_SIZE) {
       return NextResponse.json(
         { error: `File size exceeds maximum of ${MAX_FILE_SIZE / 1024 / 1024}MB` },
         { status: 400 },
@@ -96,27 +96,32 @@ export async function POST(request: NextRequest) {
     const timestamp = Date.now();
     const storagePath = `submission-files/${assignmentId}/${submissionId}/${timestamp}_${safeName}`;
 
-    const bucket = getStorageBucket();
-    const file = bucket.file(storagePath);
-
-    const [signedUrl] = await file.getSignedUrl({
-      version: "v4",
-      action: "write",
-      expires: Date.now() + SIGNED_URL_EXPIRY_MS,
-      contentType,
-    });
+    const id = crypto.randomUUID();
+    const preview = submissionId.startsWith("tp-");
+    let signedUrl: string;
+    let fileUrl: string;
+    if (preview) {
+      signedUrl = fileUrl = "/api/activity-templates/preview-files/" + id;
+    } else {
+      const bucket = getStorageBucket();
+      [signedUrl] = await bucket.file(storagePath).getSignedUrl({
+        version: "v4", action: "write", expires: Date.now() + SIGNED_URL_EXPIRY_MS, contentType,
+      });
+      fileUrl = "https://storage.googleapis.com/" + bucket.name + "/" + storagePath;
+    }
 
     // Insert the file record
     const { data: fileRecord, error: insertError } = await supabase
       .from("submission_files")
       .insert({
+        id,
         submission_id: submissionId,
         assignment_id: assignmentId,
         filename,
-        file_url: `https://storage.googleapis.com/${bucket.name}/${storagePath}`,
+        file_url: fileUrl,
         file_size: fileSize,
         mime_type: contentType,
-        storage_path: storagePath,
+        storage_path: preview ? fileUrl : storagePath,
         processing_status: "uploading",
       })
       .select()

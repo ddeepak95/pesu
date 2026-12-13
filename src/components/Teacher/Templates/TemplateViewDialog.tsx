@@ -17,10 +17,12 @@ import { TemplateReadOnly } from "./TemplateReadOnly";
  */
 export function TemplateViewDialog({
   template,
+  classDbId,
   open,
   onOpenChange,
 }: {
   template: ActivityTemplateRow | null;
+  classDbId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -30,7 +32,7 @@ export function TemplateViewDialog({
         <DialogHeader className="sr-only">
           <DialogTitle>{template?.name ?? "Template"}</DialogTitle>
         </DialogHeader>
-        {template && <TemplateReadOnly template={template} />}
+        {template && <TemplateReadOnly classDbId={classDbId} template={template} />}
       </DialogContent>
     </Dialog>
   );

@@ -105,6 +105,7 @@ export function InstitutionTemplateEditor({
 
   return (
     <TemplateEditor
+      sourceDefinition={template?.definition}
       template={initial}
       isNew={isNew}
       saving={saving}

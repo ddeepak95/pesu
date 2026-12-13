@@ -123,6 +123,8 @@ export function ClassTemplateEditor({
 
   return (
     <TemplateEditor
+      classDbId={classDbId}
+      sourceDefinition={template?.definition}
       template={initial}
       isNew={isNew}
       saving={saving}

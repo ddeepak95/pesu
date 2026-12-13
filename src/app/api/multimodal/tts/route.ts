@@ -58,6 +58,7 @@ export async function POST(request: NextRequest) {
     const classDbId = resolvedAssignmentId
       ? await getClassDbIdForAssignment(supabase, resolvedAssignmentId)
       : null;
+    if (classDbId === undefined) return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
     const {
       data: { user },
     } = await supabase.auth.getUser();

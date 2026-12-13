@@ -2,21 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getClassDbIdForAssignment } from "@/lib/assignments/assignmentClassCache";
 import { resolveInteractionSupportForClass } from "@/lib/multimodal/resolveInteractionSupport";
-import { createServiceRoleClient } from "@/lib/supabase-server";
+import { createServerSupabaseClient } from "@/lib/supabase-server";
 
 export async function GET(request: NextRequest) {
   try {
     // Teacher surfaces pass classDbId directly; the student runtime only has an
     // assignmentId, so resolve its class server-side.
-    let classDbId = request.nextUrl.searchParams.get("classDbId");
+    let classDbId: string | null | undefined = request.nextUrl.searchParams.get("classDbId");
     const assignmentId = request.nextUrl.searchParams.get("assignmentId");
     if (!classDbId && assignmentId) {
       classDbId = await getClassDbIdForAssignment(
-        createServiceRoleClient(),
+        await createServerSupabaseClient(),
         assignmentId,
       );
     }
-    if (!classDbId) {
+    if (classDbId === undefined || (!classDbId && !assignmentId)) {
       return NextResponse.json(
         { error: "Missing required query param: classDbId or assignmentId" },
         { status: 400 },

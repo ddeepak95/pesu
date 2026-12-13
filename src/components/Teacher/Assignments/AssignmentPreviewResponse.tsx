@@ -32,6 +32,8 @@ interface AssignmentPreviewResponseProps {
   classId?: string;
   /** Close the preview overlay and return to the builder. */
   onExit: () => void;
+  initialPreviewSubmission?: string;
+  onRestartPreview?: () => void;
 }
 
 /**
@@ -51,9 +53,11 @@ export default function AssignmentPreviewResponse({
   teacherId,
   classId,
   onExit,
+  initialPreviewSubmission,
+  onRestartPreview,
 }: AssignmentPreviewResponseProps) {
-  const [loading, setLoading] = useState(true);
-  const [submissionId, setSubmissionId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!initialPreviewSubmission);
+  const [submissionId, setSubmissionId] = useState<string | null>(initialPreviewSubmission ?? null);
   const [existingAnswers, setExistingAnswers] = useState<{
     [key: string]: string;
   }>({});
@@ -95,7 +99,7 @@ export default function AssignmentPreviewResponse({
 
   // Resolve or create the preview submission on mount.
   useEffect(() => {
-    if (initializingRef.current) return;
+    if (initialPreviewSubmission || initializingRef.current) return;
     initializingRef.current = true;
 
     (async () => {
@@ -159,7 +163,7 @@ export default function AssignmentPreviewResponse({
   const showTentativeNote = assignment.feedback_requires_approval ?? false;
 
   return (
-    <StudentPreviewOverlay onExit={onExit} onRestart={handleRestart} restartDisabled={loading || !submissionId} restarting={restarting}>
+    <StudentPreviewOverlay onExit={onExit} modal={!!initialPreviewSubmission} onRestart={onRestartPreview ?? handleRestart} restartDisabled={loading || !submissionId} restarting={restarting}>
       {showTentativeNote && (
         <div className="border-b bg-amber-50 px-4 py-2 text-xs text-amber-800 sm:px-6 dark:bg-amber-950/40 dark:text-amber-200">
           This activity holds feedback for approval, so scores shown here are

@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/select";
 import { useTemplateHistory } from "@/hooks/swr/useActivityTemplates";
 import { FeedbackFocusEditor } from "@/components/Teacher/Assignments/FeedbackFocusEditor";
-import { PromptPreview } from "@/components/Teacher/Assignments/PromptPreview";
+import { TemplateTrial } from "./TemplateTrial";
 import { InteractionSettingDialog } from "@/components/Teacher/Assignments/InteractionSettingDialog";
 import { fromEditorDefinition } from "@/components/Teacher/Templates/adapters";
 import { listImplementedActions } from "@/lib/multimodal/actions/registry";
@@ -54,7 +54,7 @@ import {
   RETIRED_ASSESSMENT_MODES,
 } from "@/lib/settings/registry";
 import { showErrorToast } from "@/lib/toast";
-import type { BotPromptConfig } from "@/types/assignment";
+import type { TemplateDefinition as StoredDefinition } from "@/lib/activityTypes/templates";
 
 import { PromptField } from "./PromptField";
 import {
@@ -288,6 +288,8 @@ function buildValidatableFields(def: TemplateDefinition): ValidatableField[] {
 }
 
 interface TemplateEditorProps {
+  sourceDefinition?: StoredDefinition;
+  classDbId?: string | null;
   template: MockTemplate;
   isNew: boolean;
   onSave?: (next: MockTemplate) => void;
@@ -350,6 +352,8 @@ function VersionFields({ value }: { value: unknown }) {
 }
 
 export function TemplateEditor({
+  sourceDefinition,
+  classDbId = null,
   template,
   isNew,
   onSave,
@@ -382,7 +386,6 @@ export function TemplateEditor({
     [],
   );
   const [showErrorDialog, setShowErrorDialog] = useState(false);
-  const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [showInteractionSettingDialog, setShowInteractionSettingDialog] =
     useState(false);
 
@@ -400,15 +403,7 @@ export function TemplateEditor({
 
   const def = draft.definition;
 
-  // Real, persisted-shape definition — same conversion save() runs — fed to
-  // the prompt-preview dialog so it reflects the live draft (buildMultimodalDirectives
-  // needs this exact shape).
-  const previewActivityDefinition = fromEditorDefinition(def);
-  const previewConfig: BotPromptConfig = {
-    system_prompt: def.systemPrompt,
-    conversation_start: def.conversationStart,
-  };
-  const isMultimodal = def.defaults.interactionType === "multimodal";
+  const trialDefinition = readOnly && sourceDefinition ? sourceDefinition : fromEditorDefinition(def, sourceDefinition);
 
   // In read-only mode the toggles/selects are disabled to make them
   // non-interactive, but we cancel the greyed "disabled" styling so their
@@ -497,6 +492,7 @@ export function TemplateEditor({
             </div>
           </>
         )}
+
 
         {!isNew && !readOnly && (
           <SettingsCard>
@@ -1030,36 +1026,6 @@ export function TemplateEditor({
         </Dialog>
         )}
 
-        {/* Prompt preview dialog */}
-        {!readOnly && (
-        <Dialog open={showPromptPreview} onOpenChange={setShowPromptPreview}>
-          <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Prompt preview</DialogTitle>
-              <DialogDescription>
-                Exactly what gets sent to the model, with sample values filled
-                in for runtime variables — updates live as you edit.
-              </DialogDescription>
-            </DialogHeader>
-            <PromptPreview
-              config={previewConfig}
-              assignment={{}}
-              languageCode={undefined}
-              assessmentMode={def.defaults.interactionType}
-              showBotPrompts={def.defaults.interactionType !== "static_text"}
-              showDynamicGenerationPrompt
-              evaluationPrompt={def.evaluationPrompt}
-              dynamicGenerationTypeGuidance={def.generation.dynamicGenerationGuidance}
-              activityDefinitionSnapshot={previewActivityDefinition}
-              showMultimodalDirectives={isMultimodal}
-              languageSupportEnabled={def.defaults.multimodal.languageSupportEnabled}
-              evaluationSystemPersona={def.evaluationSystemPersona}
-              feedbackFocusAreas={def.defaultFeedbackFocusAreas}
-            />
-          </DialogContent>
-        </Dialog>
-        )}
-
         {/* Multimodal (interaction) setting dialog */}
         <InteractionSettingDialog
           open={showInteractionSettingDialog}
@@ -1124,12 +1090,12 @@ export function TemplateEditor({
         />
 
         {/* Sticky footer */}
-        {!readOnly && (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 backdrop-blur">
-          <div className="mx-auto grid max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-4 py-3 sm:px-8">
-            <div className="justify-self-start">{footerNote}</div>
-            <div className="flex items-center gap-2 justify-self-center">
-              <Button
+        <div className={`${readOnly ? "sticky" : "fixed inset-x-0"} bottom-0 z-10 border-t bg-background/95 backdrop-blur`}>
+          <div className="mx-auto flex max-w-5xl items-center justify-center px-2 py-3 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-4 sm:px-8">
+            <div className="hidden justify-self-start sm:block">{!readOnly && footerNote}</div>
+            <div className="flex flex-wrap items-center justify-center gap-2 justify-self-center">
+              <TemplateTrial definition={trialDefinition} templateId={isNew ? null : template.id} classDbId={classDbId} readOnly={readOnly} />
+              {!readOnly && <><Button
                 variant="outline"
                 onClick={() => onCancel?.()}
                 type="button"
@@ -1137,27 +1103,15 @@ export function TemplateEditor({
               >
                 Cancel
               </Button>
-              {process.env.NODE_ENV === "development" && (
-                <Button
-                  variant="outline"
-                  onClick={() => setShowPromptPreview(true)}
-                  type="button"
-                  disabled={saving}
-                >
-                  <Eye className="h-4 w-4" />
-                  Preview prompts
-                </Button>
-              )}
               <Button onClick={handleSaveClick} type="button" disabled={saving}>
                 {saving
                   ? "Saving…"
                   : saveLabel ?? (isNew ? "Create template" : "Save changes")}
-              </Button>
+              </Button></>}
             </div>
             <div />
           </div>
         </div>
-        )}
       </div>
     </TooltipProvider>
   );

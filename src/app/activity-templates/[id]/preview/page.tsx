@@ -18,8 +18,10 @@ export const metadata = {
  */
 export default async function TemplatePreviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ classDbId?: string }>;
 }) {
   const { id } = await params;
   const { supabase } = await verifySession("/teacher/login");
@@ -29,7 +31,7 @@ export default async function TemplatePreviewPage({
 
   return (
     <PageLayout>
-      <TemplateReadOnly template={template} />
+      <TemplateReadOnly classDbId={(await searchParams).classDbId} template={template} />
     </PageLayout>
   );
 }

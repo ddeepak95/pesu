@@ -4,8 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /** Read once per request so settings edits apply to the next turn. */
 export async function getClassLearnerPrompt(
   supabase: SupabaseClient,
-  classId: string,
+  classId: string | null,
 ): Promise<string> {
+  if (!classId) return "";
   const { data, error } = await supabase.from("classes")
     .select("learner_context")
     .eq("id", classId)

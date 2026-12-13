@@ -201,6 +201,7 @@ export default function ManageActivityTemplates({
       </div>
 
       <TemplateViewDialog
+        classDbId={classDbId}
         template={viewTarget}
         open={viewTarget !== null}
         onOpenChange={(open) => !open && setViewTarget(null)}

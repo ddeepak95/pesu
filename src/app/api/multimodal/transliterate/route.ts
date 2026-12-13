@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
 
     const supabase = await createServerSupabaseClient();
     const classDbId = await getClassDbIdForAssignment(supabase, assignmentId);
-    if (!classDbId) {
+    if (classDbId === undefined) {
       return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
     }
 

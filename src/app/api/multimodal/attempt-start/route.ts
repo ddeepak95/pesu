@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
     logContext.activityId = assignmentId;
 
     const classDbId = await getClassDbIdForAssignment(supabase, assignmentId);
-    if (!classDbId) {
+    if (classDbId === undefined) {
       return NextResponse.json(
         { error: "Assignment not found" },
         { status: 404 },
@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
     logContext.classId = classDbId;
 
     try {
-      await assertSessionCanStart({ classDbId });
+      if (classDbId) await assertSessionCanStart({ classDbId });
     } catch (error) {
       if (error instanceof QuotaExceededError) {
         const quotaBlocked = quotaExceededResponse(error);

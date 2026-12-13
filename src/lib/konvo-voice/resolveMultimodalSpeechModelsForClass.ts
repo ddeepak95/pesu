@@ -5,7 +5,8 @@ import { PLATFORM_SCOPE_ID } from "@/lib/ai/credentials/constants";
 import { buildEffectiveCatalogRuntimeState, getProviderApiKey, resolveCatalogFunctionBinding } from "@/lib/ai/catalog/buildEffectiveRuntime";
 import { getCatalogSecretsForScope } from "@/lib/queries/aiCatalog";
 import { getModelEntry } from "@/lib/ai/catalog/helpers";
-import { createServiceRoleClient } from "@/lib/supabase-server";
+import { getClassDbIdForAssignment } from "@/lib/assignments/assignmentClassCache";
+import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase-server";
 
 export interface ResolvedMultimodalSpeechModels {
   sttModelId: string;
@@ -15,28 +16,21 @@ export interface ResolvedMultimodalSpeechModels {
 export async function resolveMultimodalSpeechModelsForAssignment(
   assignmentId: string,
 ): Promise<ResolvedMultimodalSpeechModels | null> {
-  const service = createServiceRoleClient();
-  const { data: assignment, error: assignmentError } = await service
-    .from("assignments")
-    .select("class_id")
-    .eq("assignment_id", assignmentId)
-    .maybeSingle();
-  if (assignmentError) throw assignmentError;
-  const classDbId = assignment?.class_id as string | undefined;
-  if (!classDbId) return null;
+  const classDbId = await getClassDbIdForAssignment(await createServerSupabaseClient(), assignmentId);
+  if (classDbId === undefined) return null;
 
   return resolveMultimodalSpeechModelsForClass(classDbId);
 }
 
 export async function resolveMultimodalSpeechModelsForClass(
-  classDbId: string,
+  classDbId: string | null,
 ): Promise<ResolvedMultimodalSpeechModels> {
   const service = createServiceRoleClient();
-  const { data: classRow, error: classError } = await service
+  const { data: classRow, error: classError } = classDbId ? await service
     .from("classes")
     .select("institution_id")
     .eq("id", classDbId)
-    .maybeSingle();
+    .maybeSingle() : { data: null, error: null };
   if (classError) throw classError;
   const institutionId = classRow?.institution_id as string | undefined;
 
@@ -45,7 +39,7 @@ export async function resolveMultimodalSpeechModelsForClass(
     institutionId
       ? getCatalogSecretsForScope(service, "institution", institutionId)
       : Promise.resolve(null),
-    getCatalogSecretsForScope(service, "class", classDbId),
+    classDbId ? getCatalogSecretsForScope(service, "class", classDbId) : null,
   ]);
 
   const runtime = buildEffectiveCatalogRuntimeState(

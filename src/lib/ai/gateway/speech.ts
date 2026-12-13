@@ -448,7 +448,7 @@ export async function resolveMeteredSpeech(input: {
   assignmentId: string | null;
   context: AiCallContext;
 }): Promise<MeteredSttClient | MeteredTtsClient> {
-  const apiKey = input.assignmentId && input.context.classDbId
+  const apiKey = input.assignmentId && (input.context.classDbId || input.assignmentId.startsWith("tp-"))
     ? await resolveProviderApiKeyForAssignment(input.assignmentId, input.catalogEntry.providerId)
     : null;
   if ((input.assignmentId || input.context.classDbId) && !apiKey) {

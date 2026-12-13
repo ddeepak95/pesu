@@ -18,23 +18,22 @@ function getCache(): Map<string, string> {
 export async function getClassDbIdForAssignment(
   supabase: SupabaseClient,
   assignmentId: string,
-): Promise<string | null> {
+): Promise<string | null | undefined> {
   const cache = getCache();
   const cached = cache.get(assignmentId);
   if (cached) return cached;
 
   const { data, error } = await supabase
     .from("assignments")
-    .select("class_id")
+    .select("class_id,status")
     .eq("assignment_id", assignmentId)
     .single();
 
-  if (error || !data?.class_id) {
-    return null;
-  }
+  if (error || !data) return undefined;
+  if (!data.class_id) return data.status === "template_preview" ? null : undefined;
 
   const classDbId = data.class_id as string;
-  cache.set(assignmentId, classDbId);
+  if (!assignmentId.startsWith("tp-")) cache.set(assignmentId, classDbId);
   return classDbId;
 }
 
