@@ -264,7 +264,6 @@ export interface AssignmentFormSubmitData {
   activityTemplateId?: string | null;
   /** Definition displayed in this editor, used to distinguish inherited settings on save. */
   activityDefinitionSnapshot?: TemplateDefinition | null;
-  templateResetPaths: string[];
   assessmentMode: AssessmentMode;
   isDraft: boolean;
   responderFieldsConfig?: ResponderFieldConfig[];
@@ -375,7 +374,6 @@ export default function AssignmentForm({
   const [activityTemplateId, setActivityTemplateId] = useState<string | null>(
     initialActivityTemplateId ?? (mode === "create" ? SYSTEM_TEMPLATE_IDS[initialActivityType] : null),
   );
-  const [templateResetPaths, setTemplateResetPaths] = useState<string[]>([]);
   const [activityDefinition, setActivityDefinition] =
     useState<TemplateDefinition | null>(initialActivityDefinition);
   const activityLabels = activityDefinition?.labels ?? getActivityTypeLabels(activityType);
@@ -858,48 +856,6 @@ export default function AssignmentForm({
     }
   };
 
-  const resetTemplateField = (field: string) => {
-    if (!activityDefinition) return;
-    const { defaults } = activityDefinition;
-    let paths = [field];
-    switch (field) {
-      case "evaluation_prompt":
-        setEvaluationPrompt(activityDefinition.evaluationPrompt);
-        break;
-      case "feedback_focus":
-        setFeedbackFocus(activityDefinition.defaultFeedbackFocusAreas);
-        break;
-      case "bot_prompt_config.system_prompt":
-        setBotPromptConfig(config => ({ ...config, system_prompt: activityDefinition.systemPrompt }));
-        break;
-      case "bot_prompt_config.conversation_start":
-        setBotPromptConfig(config => ({ ...config, conversation_start: { ...activityDefinition.conversationStart } }));
-        break;
-      case "use_star_display":
-        setUseStarDisplay(defaults.display?.useStarDisplay ?? false);
-        break;
-      case "file_submission_config.required":
-        setFileSubmissionEnabled(defaults.fileSubmission?.required ?? false);
-        break;
-      case "assessment_mode":
-        setAssessmentMode(defaults.interactionType ?? "voice");
-        break;
-      case "multimodal":
-        paths = ["bot_prompt_config.multimodal_actions.availableActions",
-          "bot_prompt_config.multimodal_actions.languageSupport.enabled", "bot_prompt_config.multimodal_interaction"];
-        setBotPromptConfig(config => withActivityTypeMultimodalDefaults({
-          ...config,
-          multimodal_actions: {
-            ...config.multimodal_actions, availableActions: undefined,
-            languageSupport: { ...config.multimodal_actions?.languageSupport, enabled: undefined },
-          },
-          multimodal_interaction: undefined,
-        }, defaults.multimodal, currentAssessmentMode));
-        break;
-    }
-    setTemplateResetPaths(previous => [...new Set([...previous, ...paths])]);
-  };
-
   // Create mode: the initial prompt/eval/label/display/file state above is
   // seeded synchronously from the compiled registry (so the form isn't blank
   // while the class's template palette is still loading). Once that palette
@@ -922,7 +878,6 @@ export default function AssignmentForm({
   const handleTemplateChange = (templateId: string) => {
     const row = availableTemplates.find((t) => t.id === templateId);
     if (!row) return;
-    setTemplateResetPaths([]);
     setActivityTemplateId(row.id);
     setActivityDefinition(row.definition);
     setActivityType(SYSTEM_TEMPLATE_ID_TO_KIND[row.id] ?? activityType);
@@ -933,7 +888,6 @@ export default function AssignmentForm({
     const newType = value as ActivityType;
     setActivityType(newType);
     // Use registry defaults until the class palette supplies the live definition.
-    setTemplateResetPaths([]);
     setActivityTemplateId(SYSTEM_TEMPLATE_IDS[newType] ?? null);
     setActivityDefinition(null);
 
@@ -1068,7 +1022,6 @@ export default function AssignmentForm({
       activityType,
       activityTemplateId,
       activityDefinitionSnapshot: activityDefinition,
-      templateResetPaths,
       assessmentMode: currentAssessmentMode,
       isDraft: draft,
       responderFieldsConfig: isPublic ? responderFieldsConfig : undefined,
@@ -1396,21 +1349,6 @@ export default function AssignmentForm({
                       </Button>
                     )}
                   </div>
-                )}
-                {mode === "edit" && activityTemplateId && activityDefinition && (
-                  <Select value="" onValueChange={resetTemplateField} disabled={effectiveDisabled}>
-                    <SelectTrigger aria-label="Use template default"><SelectValue placeholder="Use template default" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="bot_prompt_config.system_prompt">System prompt</SelectItem>
-                      <SelectItem value="bot_prompt_config.conversation_start">Conversation starter</SelectItem>
-                      <SelectItem value="evaluation_prompt">Evaluation prompt</SelectItem>
-                      <SelectItem value="feedback_focus">Feedback focus</SelectItem>
-                      <SelectItem value="use_star_display">Star display</SelectItem>
-                      <SelectItem value="file_submission_config.required">File requirement</SelectItem>
-                      <SelectItem value="assessment_mode">Interaction type</SelectItem>
-                      {currentAssessmentMode === "multimodal" && <SelectItem value="multimodal">Multimodal settings</SelectItem>}
-                    </SelectContent>
-                  </Select>
                 )}
               </div>
 
