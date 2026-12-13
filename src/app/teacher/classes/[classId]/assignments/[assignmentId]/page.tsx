@@ -9,7 +9,7 @@ const getAssignmentData = cache(async (assignmentId: string) => {
   const { supabase } = await verifySession("/teacher/login");
 
   const { data } = await supabase
-    .from("assignments")
+    .from("effective_assignments")
     .select(ASSIGNMENT_ALL_COLUMNS)
     .eq("assignment_id", assignmentId)
     .in("status", ["active", "draft"])

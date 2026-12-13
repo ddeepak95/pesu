@@ -13,7 +13,7 @@ import {
   buildDynamicGenerationUserMessage,
   formatQuestionsForDynamicGenerationPrompt,
 } from "@/lib/promptTemplates";
-import { getActivityTypeDefinition } from "@/lib/activityTypes/registry";
+import { resolveActivityDefinitionForRuntime } from "@/lib/activityTypes/templateResolver";
 import type { ActivityTypeKind } from "@/lib/activityTypes/types";
 import { buildGeneratedQuestionsSchema } from "@/lib/ai/schemas/dynamic-questions";
 import {
@@ -158,18 +158,17 @@ async function generateMergedQuestions(
   },
   handle: MeteredTextModel,
   customPromptTemplate?: string | null,
-  activityType?: ActivityTypeKind,
+  generationGuidance?: string,
 ): Promise<Question[]> {
   const sorted = sortTemplates(templates);
   const n = sorted.length;
   const truncatedContent = fileContent.slice(0, 50000);
 
-  const activityDef = activityType
-    ? getActivityTypeDefinition(activityType)
-    : undefined;
-  const promptTemplateStr =
-    customPromptTemplate?.trim() ||
-    buildDefaultDynamicGenerationPrompt(activityDef?.generation?.dynamicGenerationGuidance);
+  // Older editors saved the generic default as though it were customized.
+  const savedPrompt = customPromptTemplate?.trim();
+  const promptTemplateStr = savedPrompt && savedPrompt !== buildDefaultDynamicGenerationPrompt().trim()
+    ? savedPrompt
+    : buildDefaultDynamicGenerationPrompt(generationGuidance);
 
   const templateVariables: Record<string, string> = {
     title: context.title || "",
@@ -259,9 +258,9 @@ export async function POST(request: NextRequest) {
     const supabase = await createServerSupabaseClient();
 
     const { data: assignment, error: assignmentError } = await supabase
-      .from("assignments")
+      .from("effective_assignments")
       .select(
-        "title, student_instructions, shared_context, shared_context_enabled, questions, dynamic_generation_prompt, activity_type",
+        "title, student_instructions, shared_context, shared_context_enabled, questions, dynamic_generation_prompt, activity_type, activity_definition_snapshot",
       )
       .eq("assignment_id", assignmentId)
       .single();
@@ -419,7 +418,7 @@ export async function POST(request: NextRequest) {
       { ...context, learnerPrompt: await getClassLearnerPrompt(supabase, classDbId) },
       handle,
       assignment.dynamic_generation_prompt as string | null,
-      (assignment.activity_type as ActivityTypeKind) ?? undefined,
+      resolveActivityDefinitionForRuntime(assignment.activity_type as ActivityTypeKind, assignment.activity_definition_snapshot).generation?.dynamicGenerationGuidance,
     );
 
     const persistedFileIds = normalizeFileIds(submissionFileIds);

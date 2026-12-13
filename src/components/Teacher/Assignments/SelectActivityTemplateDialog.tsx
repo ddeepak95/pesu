@@ -23,9 +23,6 @@ interface SelectActivityTemplateDialogProps {
   onOpenChange: (open: boolean) => void;
   items: TemplatePickerItem[];
   onSelect: (id: string) => void;
-  /** Whether the currently-selected item's row should show the update pill. */
-  updateAvailable?: boolean;
-  onApplyUpdate?: () => void;
   /** New-tab link for creating a class-owned template when nothing here fits. */
   createHref: string;
 }
@@ -33,15 +30,13 @@ interface SelectActivityTemplateDialogProps {
 /**
  * Searchable picker for the assignment's activity template. Modeled on
  * AddFromLibraryDialog's search + bordered-row list, but single-select: click
- * a row to apply it and close, or apply an in-place update to the current row.
+ * a row to apply it and close.
  */
 export default function SelectActivityTemplateDialog({
   open,
   onOpenChange,
   items,
   onSelect,
-  updateAvailable = false,
-  onApplyUpdate,
   createHref,
 }: SelectActivityTemplateDialogProps) {
   const [query, setQuery] = useState("");
@@ -112,23 +107,6 @@ export default function SelectActivityTemplateDialog({
                     <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
                       {item.description}
                     </p>
-                  )}
-                  {item.isCurrent && updateAvailable && (
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                        Update available
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onApplyUpdate?.();
-                        }}
-                        className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                      >
-                        Apply Updates Now
-                      </button>
-                    </div>
                   )}
                 </div>
               </div>

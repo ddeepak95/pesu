@@ -21,7 +21,7 @@ import {
   MutedPrimaryTabsTrigger,
 } from "@/components/Teacher/Shared/MutedPrimaryTabs";
 import { useAuth } from "@/contexts/AuthContext";
-import { updateAssignment, deleteAssignment } from "@/lib/queries/assignments";
+import { publishAssignment, deleteAssignment } from "@/lib/queries/assignments";
 import { updateContentItemStatusByRef } from "@/lib/queries/contentItems";
 import { countContentItemPlacementsByRefTracked } from "@/lib/swr/imperativeReads";
 import { resolveTeacherPlacementGroupId } from "@/lib/contentPlacements";
@@ -59,7 +59,6 @@ function buildAssignmentFormViewProps(assignmentData: Assignment) {
     initialActivityTemplateId: assignmentData.activity_template_id ?? null,
     initialActivityDefinition:
       assignmentData.activity_definition_snapshot ?? null,
-    initialTemplateSyncedAt: assignmentData.template_synced_at ?? null,
     initialAssessmentMode: assignmentData.assessment_mode ?? "voice",
     initialResponderFieldsConfig: assignmentData.responder_fields_config,
     initialMaxAttempts: assignmentData.max_attempts ?? 1,
@@ -301,28 +300,7 @@ export default function AssignmentDetailClient({
     if (!assignmentData) return;
 
     try {
-      const updated = await updateAssignment(assignmentData.id, {
-        title: assignmentData.title,
-        questions: assignmentData.questions,
-        total_points: assignmentData.total_points,
-        preferred_language: assignmentData.preferred_language,
-        lock_language: assignmentData.lock_language,
-        is_public: assignmentData.is_public,
-        assessment_mode: assignmentData.assessment_mode,
-        status: "active",
-        responder_fields_config:
-          assignmentData.responder_fields_config ?? undefined,
-        max_attempts: assignmentData.max_attempts,
-        bot_prompt_config: assignmentData.bot_prompt_config ?? undefined,
-        student_instructions: assignmentData.student_instructions ?? undefined,
-        show_rubric: assignmentData.show_rubric,
-        show_rubric_points: assignmentData.show_rubric_points,
-        use_star_display: assignmentData.use_star_display,
-        star_scale: assignmentData.star_scale,
-        require_all_attempts: assignmentData.require_all_attempts,
-        experience_rating_enabled: assignmentData.experience_rating_enabled,
-        experience_rating_required: assignmentData.experience_rating_required,
-      });
+      const updated = await publishAssignment(assignmentData.id);
 
       await updateContentItemStatusByRef({
         class_id: assignmentData.class_id,

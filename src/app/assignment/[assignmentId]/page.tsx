@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import PageLayout from "@/components/PageLayout";
-import { getAssignmentById } from "@/lib/queries/assignments";
-import { Assignment } from "@/types/assignment";
+import { usePublicAssignment } from "@/hooks/swr/useAssignments";
 import PublicAssignmentResponse, {
   PublicAssignmentResponseRef,
 } from "@/components/Public/PublicAssignmentResponse";
@@ -13,60 +12,21 @@ export default function PublicAssignmentPage() {
   const params = useParams();
   const assignmentId = params.assignmentId as string;
 
-  const [assignmentData, setAssignmentData] = useState<Assignment | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data: assignmentData, error } = usePublicAssignment(assignmentId);
   const [displayName, setDisplayName] = useState<string>("");
   const [hasActiveSubmission, setHasActiveSubmission] = useState(false);
   const assignmentResponseRef = useRef<PublicAssignmentResponseRef>(null);
 
-  useEffect(() => {
-    fetchAssignment();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assignmentId]);
+  if (assignmentData === undefined && !error) return <PageLayout><div /></PageLayout>;
 
-  const fetchAssignment = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await getAssignmentById(assignmentId);
-      if (!data) {
-        // Since RLS blocks non-public assignments for anonymous users with same error as "not found",
-        // we show a message that covers both cases
-        setError(
-          "Assignment not found or not publicly accessible. If you have a link from your teacher, please ensure the assignment is set as public."
-        );
-      } else if (!data.is_public) {
-        // This case only applies to authenticated users who can see non-public assignments
-        setError(
-          "This assignment is not publicly accessible. Please contact your teacher for access."
-        );
-      } else {
-        setAssignmentData(data);
-      }
-    } catch (err) {
-      console.error("Error fetching assignment:", err);
-      setError("Failed to load assignment details");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
+  if (error || !assignmentData?.is_public) {
+    const message = error
+      ? "Failed to load assignment details."
+      : "Assignment not found or not publicly accessible. Please check the link with your teacher.";
     return (
       <PageLayout>
         <div className="flex items-center justify-center min-h-[60vh]">
-          <p className="text-muted-foreground">Loading assignment...</p>
-        </div>
-      </PageLayout>
-    );
-  }
-
-  if (error || !assignmentData) {
-    return (
-      <PageLayout>
-        <div className="flex items-center justify-center min-h-[60vh]">
-          <p className="text-destructive">{error || "Assignment not found"}</p>
+          <p className="text-destructive">{message}</p>
         </div>
       </PageLayout>
     );

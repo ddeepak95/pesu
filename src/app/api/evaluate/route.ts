@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
       rubric,
       language,
       shared_context: sharedContext,
-      custom_evaluation_prompt: customEvaluationPrompt,
+      custom_evaluation_prompt: requestedEvaluationPrompt,
       feedback_requires_approval: feedbackRequiresApproval,
     } = body;
 
@@ -149,11 +149,15 @@ export async function POST(request: NextRequest) {
     logQuestionOrder = questionOrder;
 
     // Teacher "Feedback focus" areas steer the AI's feedback sections.
-    const { data: assignmentConfig } = await supabase
-      .from("assignments")
-      .select("feedback_focus, activity_definition_snapshot")
+    const { data: assignmentConfig, error: configError } = await serviceClient
+      .from("effective_assignments")
+      .select("activity_template_id, evaluation_prompt, feedback_focus, activity_definition_snapshot")
       .eq("assignment_id", assignmentId)
       .maybeSingle();
+    if (configError) throw configError;
+    const customEvaluationPrompt = assignmentConfig?.activity_template_id
+      ? assignmentConfig.evaluation_prompt
+      : requestedEvaluationPrompt ?? assignmentConfig?.evaluation_prompt;
     const feedbackFocus =
       buildFeedbackFocusPromptText(
         parseFeedbackFocusAreas(assignmentConfig?.feedback_focus),

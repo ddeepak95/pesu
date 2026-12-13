@@ -36,7 +36,7 @@ export async function getAssignmentsByClass(classId: string): Promise<Assignment
   console.log("Fetching assignments for class:", classId);
 
   const { data, error } = await supabase
-    .from("assignments")
+    .from("effective_assignments")
     .select(ASSIGNMENT_ALL_COLUMNS)
     .eq("class_id", classId)
     .eq("status", "active") // Only fetch active assignments
@@ -67,7 +67,7 @@ export async function getAssignmentsByClassForTeacher(
   const supabase = createClient();
 
   const { data, error } = await supabase
-    .from("assignments")
+    .from("effective_assignments")
     .select(ASSIGNMENT_ALL_COLUMNS)
     .eq("class_id", classId)
     .in("status", ["active", "draft"])
@@ -85,7 +85,7 @@ export async function getAssignmentById(assignmentId: string): Promise<Assignmen
   const supabase = createClient();
 
   const { data, error } = await supabase
-    .from("assignments")
+    .from("effective_assignments")
     .select(ASSIGNMENT_ALL_COLUMNS)
     .eq("assignment_id", assignmentId)
     .eq("status", "active")
@@ -112,7 +112,7 @@ export async function getAssignmentByIdForTeacher(
   const supabase = createClient();
 
   const { data, error } = await supabase
-    .from("assignments")
+    .from("effective_assignments")
     .select(ASSIGNMENT_ALL_COLUMNS)
     .eq("assignment_id", assignmentId)
     .in("status", ["active", "draft"])
@@ -131,7 +131,7 @@ export async function getAssignmentsByIds(ids: string[]): Promise<Assignment[]> 
   if (ids.length === 0) return [];
 
   const { data, error } = await supabase
-    .from("assignments")
+    .from("effective_assignments")
     .select("id, assignment_id, class_id, title, status, preferred_language, is_public, assessment_mode")
     .in("id", ids)
     .eq("status", "active");
@@ -152,7 +152,7 @@ export async function getAssignmentsByIdsForTeacher(ids: string[]): Promise<Assi
   if (ids.length === 0) return [];
 
   const { data, error } = await supabase
-    .from("assignments")
+    .from("effective_assignments")
     .select("id, assignment_id, class_id, title, status, preferred_language, is_public, assessment_mode")
     .in("id", ids)
     .in("status", ["active", "draft"]);
@@ -170,13 +170,24 @@ export async function getAssignmentsByIdsForTeacherFull(ids: string[]): Promise<
   if (ids.length === 0) return [];
 
   const { data, error } = await supabase
-    .from("assignments")
+    .from("effective_assignments")
     .select(ASSIGNMENT_ALL_COLUMNS)
     .in("id", ids)
     .in("status", ["active", "draft"]);
 
   if (error) throw error;
   return (data || []) as Assignment[];
+}
+
+export async function publishAssignment(id: string): Promise<Assignment> {
+  const { data, error } = await createClient()
+    .from("assignments")
+    .update({ status: "active" })
+    .eq("id", id)
+    .select("resolved_assignment")
+    .single();
+  if (error) throw error;
+  return data.resolved_assignment;
 }
 
 /**
@@ -201,10 +212,11 @@ export async function createAssignment(
     lock_language?: boolean;
     is_public?: boolean;
     activity_type?: ActivityTypeKind;
-    /** Explicit provenance link (any owned/available template). Falls back to the built-in kind's system row. */
+    /** Live parent template id. When omitted, use the built-in kind's system row. */
     activity_template_id?: string | null;
-    /** Explicit self-contained snapshot. Falls back to the built-in kind's registry definition. */
+    /** Editor baseline used to extract overrides on write. */
     activity_definition_snapshot?: TemplateDefinition | null;
+    template_reset_paths?: string[];
     assessment_mode?: "voice" | "static_text" | "multimodal";
     status?: "draft" | "active";
     responder_fields_config?: ResponderFieldConfig[]; // JSONB array of ResponderFieldConfig
@@ -238,10 +250,6 @@ export async function createAssignment(
   const supabase = createClient();
   const assignmentId = generateAssignmentId();
 
-  // Provenance + self-contained snapshot (Phase 1). Derived from the built-in
-  // kind: the seeded system row's definition is identical to the registry's, so
-  // this snapshots without a DB round-trip. Re-derived on every save so the
-  // link/snapshot always match the chosen activity type.
   const activityType = assignment.activity_type ?? "learning";
 
   const { data, error } = await supabase
@@ -260,11 +268,11 @@ export async function createAssignment(
       is_public: assignment.is_public ?? false,
       activity_type: activityType,
       activity_template_id:
-        assignment.activity_template_id ?? SYSTEM_TEMPLATE_IDS[activityType],
+        assignment.activity_template_id === undefined ? SYSTEM_TEMPLATE_IDS[activityType] : assignment.activity_template_id,
+      template_reset_paths: assignment.template_reset_paths,
       activity_definition_snapshot:
         assignment.activity_definition_snapshot ??
-        registryToDefinition(activityType),
-      template_synced_at: new Date().toISOString(),
+        (assignment.activity_template_id === null ? null : registryToDefinition(activityType)),
       assessment_mode: assignment.assessment_mode ?? "voice",
       responder_fields_config: assignment.responder_fields_config ?? null,
       max_attempts: assignment.max_attempts ?? 1,
@@ -295,7 +303,7 @@ export async function createAssignment(
       dynamic_question_focuses: assignment.dynamic_question_focuses ?? null,
       dynamic_generation_prompt: assignment.dynamic_generation_prompt ?? null,
     })
-    .select()
+    .select("resolved_assignment")
     .single();
 
   if (error) {
@@ -308,7 +316,7 @@ export async function createAssignment(
     throw error;
   }
 
-  return data;
+  return data.resolved_assignment;
 }
 
 /**
@@ -332,12 +340,11 @@ export async function updateAssignment(
     lock_language?: boolean;
     is_public?: boolean;
     activity_type?: ActivityTypeKind;
-    /** Explicit provenance link (any owned/available template). Falls back to the built-in kind's system row. */
+    /** Live parent template id. When omitted, use the built-in kind's system row. */
     activity_template_id?: string | null;
-    /** Explicit self-contained snapshot. Falls back to the built-in kind's registry definition. */
+    /** Editor baseline used to extract overrides on write. */
     activity_definition_snapshot?: TemplateDefinition | null;
-    /** When the snapshot was last (re)pulled from a template. Preserved on plain saves; only advanced by an explicit template sync. */
-    template_synced_at?: string | null;
+    template_reset_paths?: string[];
     assessment_mode?: "voice" | "static_text" | "multimodal";
     status?: "draft" | "active";
     responder_fields_config?: ResponderFieldConfig[]; // JSONB array of ResponderFieldConfig
@@ -380,11 +387,11 @@ export async function updateAssignment(
     is_public: assignment.is_public ?? false,
     activity_type: activityType,
     activity_template_id:
-      assignment.activity_template_id ?? SYSTEM_TEMPLATE_IDS[activityType],
+      assignment.activity_template_id === undefined ? SYSTEM_TEMPLATE_IDS[activityType] : assignment.activity_template_id,
+    template_reset_paths: assignment.template_reset_paths,
     activity_definition_snapshot:
       assignment.activity_definition_snapshot ??
-      registryToDefinition(activityType),
-    template_synced_at: assignment.template_synced_at ?? new Date().toISOString(),
+      (assignment.activity_template_id === null ? null : registryToDefinition(activityType)),
     assessment_mode: assignment.assessment_mode ?? "voice",
     responder_fields_config: assignment.responder_fields_config ?? null,
     max_attempts: assignment.max_attempts ?? 1,
@@ -425,7 +432,7 @@ export async function updateAssignment(
     .from("assignments")
     .update(updatePayload)
     .eq("id", assignmentId)
-    .select()
+    .select("resolved_assignment")
     .single();
 
   if (error) {
@@ -438,7 +445,7 @@ export async function updateAssignment(
     throw error;
   }
 
-  return data;
+  return data.resolved_assignment;
 }
 
 /**

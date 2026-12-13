@@ -42,6 +42,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useTemplateHistory } from "@/hooks/swr/useActivityTemplates";
 import { FeedbackFocusEditor } from "@/components/Teacher/Assignments/FeedbackFocusEditor";
 import { PromptPreview } from "@/components/Teacher/Assignments/PromptPreview";
 import { InteractionSettingDialog } from "@/components/Teacher/Assignments/InteractionSettingDialog";
@@ -329,6 +330,25 @@ const DEFAULT_FOOTER_NOTE = (
   </span>
 );
 
+function VersionFields({ value }: { value: unknown }) {
+  if (value === null || value === undefined || value === "") return <span>None</span>;
+  if (Array.isArray(value)) {
+    if (!value.length) return <span>None</span>;
+    return <ul className="list-disc space-y-1 pl-5">{value.map((item, index) => (
+      <li key={index}><VersionFields value={item} /></li>
+    ))}</ul>;
+  }
+  if (typeof value === "object") {
+    return <dl className="space-y-2">{Object.entries(value).map(([key, item]) => (
+      <div key={key}>
+        <dt className="font-medium first-letter:uppercase">{key.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()}</dt>
+        <dd className="ml-3 whitespace-pre-wrap"><VersionFields value={item} /></dd>
+      </div>
+    ))}</dl>;
+  }
+  return <span>{typeof value === "boolean" ? (value ? "On" : "Off") : String(value)}</span>;
+}
+
 export function TemplateEditor({
   template,
   isNew,
@@ -343,6 +363,8 @@ export function TemplateEditor({
   saveLabel,
   saving = false,
 }: TemplateEditorProps) {
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const history = useTemplateHistory(historyOpen && !isNew && !readOnly ? template.id : null);
   const [draft, setDraft] = useState<MockTemplate>(template);
   // Tracks which advanced label fields the admin has manually overridden, so
   // editing a primary label re-derives only the ones still on auto.
@@ -474,6 +496,34 @@ export function TemplateEditor({
               </p>
             </div>
           </>
+        )}
+
+        {!isNew && !readOnly && (
+          <SettingsCard>
+            <Accordion type="single" collapsible onValueChange={value => setHistoryOpen(value === "history")}>
+              <AccordionItem value="history">
+                <AccordionTrigger>Version history</AccordionTrigger>
+                <AccordionContent>
+                  {history.error && <p role="alert">Could not load version history.</p>}
+                  {history.data?.map((revision, index) => (
+                    <details key={revision.version} className="border-t py-2">
+                      <summary className="cursor-pointer text-sm font-medium">
+                        Version {revision.version}{index === 0 ? " (current)" : ""} ? {new Date(revision.version_started_at).toLocaleString()}
+                      </summary>
+                      <div className="space-y-2 py-3">
+                        <p className="font-medium">{revision.name}</p>
+                        {revision.description && <p>{revision.description}</p>}
+                        {revision.version_author && <p className="text-xs text-muted-foreground">Saved by {revision.version_author}</p>}
+                        <div className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-sm">
+                          <VersionFields value={revision.definition} />
+                        </div>
+                      </div>
+                    </details>
+                  ))}
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
+          </SettingsCard>
         )}
 
         {/* Identity */}

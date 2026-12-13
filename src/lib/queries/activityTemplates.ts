@@ -384,3 +384,22 @@ export async function listAvailableTemplatesForClass(
     return (b.updated_at ?? "").localeCompare(a.updated_at ?? "");
   });
 }
+
+export interface ActivityTemplateVersion {
+  version: number;
+  name: string;
+  description: string | null;
+  definition: TemplateDefinition;
+  version_started_at: string;
+  version_author: string | null;
+}
+
+export async function listTemplateHistory(id: string): Promise<ActivityTemplateVersion[]> {
+  const { data, error } = await createClient()
+    .from("activity_template_history")
+    .select("version, name, description, definition, version_started_at, version_author")
+    .eq("template_id", id)
+    .order("version", { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}

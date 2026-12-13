@@ -1,5 +1,6 @@
 import useSWR from "swr";
 import {
+  getAssignmentById,
   getAssignmentByIdForTeacher,
   getAssignmentsByClassForTeacher,
   getAssignmentsByIds,
@@ -48,4 +49,8 @@ export function useAssignmentsByClassForTeacher(classId: string | null) {
     classId ? ["assignmentsByClassTeacher", classId] : null,
     () => getAssignmentsByClassForTeacher(classId!)
   );
+}
+
+export function usePublicAssignment(assignmentId: string) {
+  return useSWR(assignmentId ? ["publicAssignment", assignmentId] : null, () => getAssignmentById(assignmentId));
 }

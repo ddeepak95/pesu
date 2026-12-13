@@ -48,9 +48,6 @@ export default function EditAssignmentPage() {
   );
   const [activityDefinition, setActivityDefinition] =
     useState<TemplateDefinition | null>(null);
-  const [templateSyncedAt, setTemplateSyncedAt] = useState<string | null>(
-    null,
-  );
   const [assessmentMode, setAssessmentMode] =
     useState<AssessmentMode>("voice");
   const [responderFieldsConfig, setResponderFieldsConfig] = useState<
@@ -113,7 +110,6 @@ export default function EditAssignmentPage() {
     setActivityType(assignmentData.activity_type ?? "learning");
     setActivityTemplateId(assignmentData.activity_template_id ?? null);
     setActivityDefinition(assignmentData.activity_definition_snapshot ?? null);
-    setTemplateSyncedAt(assignmentData.template_synced_at ?? null);
     setAssessmentMode(assignmentData.assessment_mode ?? "voice");
     setResponderFieldsConfig(assignmentData.responder_fields_config);
     setMaxAttempts(assignmentData.max_attempts ?? 1);
@@ -196,7 +192,7 @@ export default function EditAssignmentPage() {
     activity_type: data.activityType,
     activity_template_id: data.activityTemplateId ?? null,
     activity_definition_snapshot: data.activityDefinitionSnapshot ?? null,
-    template_synced_at: data.templateSyncedAt ?? null,
+    template_reset_paths: data.templateResetPaths,
     assessment_mode: data.assessmentMode,
     responder_fields_config: data.responderFieldsConfig,
     max_attempts: data.maxAttempts ?? 1,
@@ -211,7 +207,7 @@ export default function EditAssignmentPage() {
     shared_context: data.sharedContext,
     evaluation_prompt: data.evaluationPrompt,
     authoring_turns_input: data.authoringTurns,
-    feedback_focus: data.feedbackFocus?.length ? data.feedbackFocus : null,
+    feedback_focus: data.feedbackFocus ?? null,
     experience_rating_enabled: data.experienceRatingEnabled ?? false,
     experience_rating_required: data.experienceRatingRequired ?? false,
     feedback_requires_approval: data.feedbackRequiresApproval ?? false,
@@ -284,7 +280,6 @@ export default function EditAssignmentPage() {
           initialActivityType={activityType}
           initialActivityTemplateId={activityTemplateId}
           initialActivityDefinition={activityDefinition}
-          initialTemplateSyncedAt={templateSyncedAt}
           initialAssessmentMode={assessmentMode}
           initialResponderFieldsConfig={responderFieldsConfig}
           initialMaxAttempts={maxAttempts}

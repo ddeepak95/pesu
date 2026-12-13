@@ -11,6 +11,7 @@ import {
   expectedOnlySchema,
 } from "@/lib/ai/schemas/rubric-generation";
 import { getActivityTypeGenerationCopy } from "@/lib/activityTypes/registry";
+import type { TemplateDefinition } from "@/lib/activityTypes/templates";
 import type { ActivityTypeKind } from "@/lib/activityTypes/types";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 
@@ -30,6 +31,8 @@ interface GenerateRubricAndAnswerRequestBody {
   classDbId?: string;
   /** Activity type — tailors the generation wording. Defaults to "learning". */
   activityType?: ActivityTypeKind;
+  generation?: TemplateDefinition["generation"];
+  labels?: TemplateDefinition["labels"];
 }
 
 interface GenerateRubricAndAnswerResponse {
@@ -55,7 +58,7 @@ export async function POST(request: NextRequest) {
       activityType = "learning",
     } = body;
 
-    const copy = getActivityTypeGenerationCopy(activityType);
+    const copy = getActivityTypeGenerationCopy(activityType, body.labels, body.generation);
     const guidanceBlock = copy.guidance ? `\n\n${copy.guidance}` : "";
 
     if (!questionPrompt) {

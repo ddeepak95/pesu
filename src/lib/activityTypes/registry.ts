@@ -116,9 +116,9 @@ export interface ActivityTypeGenerationCopy {
  */
 export function getActivityTypeGenerationCopy(
   kind: ActivityTypeKind,
+  labels = getActivityTypeLabels(kind),
+  generation = getActivityTypeDefinition(kind).generation ?? {},
 ): ActivityTypeGenerationCopy {
-  const labels = getActivityTypeLabels(kind);
-  const generation = getActivityTypeDefinition(kind).generation ?? {};
   return {
     conceptNoun: labels.questionNoun,
     rubricNoun: labels.rubric.toLowerCase(),

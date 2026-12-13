@@ -26,6 +26,7 @@ import {
   teacherPromptOrFocus,
 } from "@/types/assignment";
 import { getActivityTypeLabels } from "@/lib/activityTypes/registry";
+import type { TemplateDefinition } from "@/lib/activityTypes/templates";
 import type { ActivityType } from "@/lib/promptTemplates";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import {
@@ -79,6 +80,7 @@ interface QuestionCardProps {
   classDbId?: string | null;
   /** Activity type — drives field labels (e.g. Question → Scenario). */
   activityType?: ActivityType;
+  templateDefinition?: TemplateDefinition | null;
 }
 
 const DYNAMIC_PROMPT_INFO_TOOLTIP =
@@ -111,8 +113,9 @@ export default function QuestionCard({
   defaultConversationStart = "",
   classDbId = null,
   activityType = "learning",
+  templateDefinition,
 }: QuestionCardProps) {
-  const labels = getActivityTypeLabels(activityType);
+  const labels = templateDefinition?.labels ?? getActivityTypeLabels(activityType);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [isBotOverrideOpen, setIsBotOverrideOpen] = useState(false);
@@ -189,6 +192,8 @@ export default function QuestionCard({
           generateExpectedAnswer: genExpected,
           classDbId: classDbId ?? undefined,
           activityType,
+          generation: templateDefinition?.generation,
+          labels: templateDefinition?.labels,
         }),
       });
 

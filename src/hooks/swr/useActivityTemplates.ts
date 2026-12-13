@@ -2,6 +2,7 @@ import useSWR, { mutate } from "swr";
 
 import {
   getTemplateById,
+  listTemplateHistory,
   listAvailableTemplatesForClass,
   listAvailableTemplatesForInstitution,
   listClassTemplateEnablement,
@@ -18,20 +19,13 @@ import {
 
 /** Invalidate every cached activity-template query (call after a mutation). */
 export function invalidateActivityTemplatesCache() {
-  return mutate(
-    (key) =>
-      Array.isArray(key) &&
-      typeof key[0] === "string" &&
-      (key[0] === "availableTemplatesForClass" ||
-        key[0] === "availableTemplatesForInstitution" ||
-        key[0] === "manageableTemplatesForInstitution" ||
-        key[0] === "classTemplates" ||
-        key[0] === "classTemplateEnablement" ||
-        key[0] === "institutionTemplateEnablement" ||
-        key[0] === "systemTemplates" ||
-        key[0] === "institutionTemplates" ||
-        key[0] === "myTemplates"),
-  );
+  return mutate(key => Array.isArray(key) && [
+    "templateHistory", "templateById", "publicAssignment", "assignmentByIdTeacher",
+    "assignmentsByIds", "assignmentsByIdsTeacher", "assignmentsByClassTeacher",
+    "availableTemplatesForClass", "availableTemplatesForInstitution", "manageableTemplatesForInstitution",
+    "classTemplates", "classTemplateEnablement", "institutionTemplateEnablement",
+    "systemTemplates", "institutionTemplates", "myTemplates",
+  ].includes(key[0]));
 }
 
 /** The class palette: system + class-owned + added-personal (§8). */
@@ -117,4 +111,8 @@ export function useMyTemplates(userId: string | null) {
     userId ? ["myTemplates", userId] : null,
     () => listMyTemplates(userId!),
   );
+}
+
+export function useTemplateHistory(templateId: string | null) {
+  return useSWR(templateId ? ["templateHistory", templateId] : null, () => listTemplateHistory(templateId!));
 }

@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
 
     // Validate the assignment exists and has file submission enabled
     const { data: assignment, error: assignmentError } = await supabase
-      .from("assignments")
+      .from("effective_assignments")
       .select("assignment_id, file_submission_config")
       .eq("assignment_id", assignmentId)
       .single();

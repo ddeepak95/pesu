@@ -56,7 +56,6 @@ import {
   getDefaultBotPromptConfig,
   buildDefaultBotPromptConfig,
   buildDefaultEvaluationPrompt,
-  buildDefaultDynamicGenerationPrompt,
   type ActivityType,
 } from "@/lib/promptTemplates";
 import {
@@ -72,14 +71,14 @@ import {
 } from "@/lib/activityTypes/templates";
 import { DOCUMENT_GUIDED_TEMPLATE_ID } from "@/lib/activityTypes/templates";
 import type { ActivityTypeDefaults } from "@/lib/activityTypes/types";
-import { useAvailableTemplatesForClass, useTemplateById } from "@/hooks/swr";
+import { useAvailableTemplatesForClass } from "@/hooks/swr";
 import { useAudioInputSupport } from "@/hooks/swr/useAudioInputSupport";
 import {
   normalizeFeedbackFocusAreas,
   type FeedbackFocusArea,
 } from "@/lib/feedbackFocus";
 import { Settings } from "lucide-react";
-import { showErrorToast, showSuccessToast } from "@/lib/toast";
+import { showSuccessToast } from "@/lib/toast";
 import {
   ASSESSMENT_MODE_OPTIONS,
   RETIRED_ASSESSMENT_MODES,
@@ -214,8 +213,6 @@ interface AssignmentFormProps {
   initialActivityType?: ActivityType;
   initialActivityTemplateId?: string | null;
   initialActivityDefinition?: TemplateDefinition | null;
-  /** When the snapshot was last (re)pulled from a template; drives the edit-mode "update available" hint. */
-  initialTemplateSyncedAt?: string | null;
   initialAssessmentMode?: AssessmentMode;
   initialResponderFieldsConfig?: ResponderFieldConfig[];
   initialMaxAttempts?: number;
@@ -263,12 +260,11 @@ export interface AssignmentFormSubmitData {
   lockLanguage: boolean;
   isPublic: boolean;
   activityType: ActivityType;
-  /** Provenance link to the selected template (system row id for built-ins). */
+  /** Live parent id, including the system row id for a built-in. */
   activityTemplateId?: string | null;
-  /** The selected template's definition, snapshotted onto the assignment. */
+  /** Definition displayed in this editor, used to distinguish inherited settings on save. */
   activityDefinitionSnapshot?: TemplateDefinition | null;
-  /** When the snapshot was last (re)pulled from a template. */
-  templateSyncedAt?: string | null;
+  templateResetPaths: string[];
   assessmentMode: AssessmentMode;
   isDraft: boolean;
   responderFieldsConfig?: ResponderFieldConfig[];
@@ -330,7 +326,6 @@ export default function AssignmentForm({
   initialActivityType = "learning",
   initialActivityTemplateId = null,
   initialActivityDefinition = null,
-  initialTemplateSyncedAt = null,
   initialAssessmentMode = "voice",
   initialResponderFieldsConfig,
   initialMaxAttempts = 3,
@@ -376,21 +371,14 @@ export default function AssignmentForm({
   const [isPublic, setIsPublic] = useState(initialIsPublic);
   const [activityType, setActivityType] =
     useState<ActivityType>(initialActivityType);
-  // The selected template's provenance id + snapshotted definition. Built-ins
-  // map to their fixed system-row id; the definition drives prompt/eval/label
-  // seeding so custom (non-`kind`) templates work too.
+  // Keep the definition displayed in the editor as the baseline for extracting overrides.
   const [activityTemplateId, setActivityTemplateId] = useState<string | null>(
-    initialActivityTemplateId ??
-      SYSTEM_TEMPLATE_IDS[initialActivityType] ??
-      null,
+    initialActivityTemplateId ?? (mode === "create" ? SYSTEM_TEMPLATE_IDS[initialActivityType] : null),
   );
+  const [templateResetPaths, setTemplateResetPaths] = useState<string[]>([]);
   const [activityDefinition, setActivityDefinition] =
     useState<TemplateDefinition | null>(initialActivityDefinition);
-  // When the snapshot was last (re)pulled from a template — advanced only at
-  // the seedFromDefinition call sites below, never on a plain save.
-  const [templateSyncedAt, setTemplateSyncedAt] = useState<string | null>(
-    initialTemplateSyncedAt,
-  );
+  const activityLabels = activityDefinition?.labels ?? getActivityTypeLabels(activityType);
   // In create mode, honor the activity type's preselected interaction type
   // (e.g. Learning → multimodal) instead of the generic "voice" fallback; edit
   // mode always uses the saved value.
@@ -405,7 +393,6 @@ export default function AssignmentForm({
   // activity-type picker; falls back to the built-in registry list when a class
   // context isn't available yet.
   const availableTemplatesQuery = useAvailableTemplatesForClass(classDbId);
-  const { data: selectedTemplate, mutate: refreshSelectedTemplate } = useTemplateById(activityTemplateId);
   const availableTemplates = useMemo(
     () => availableTemplatesQuery.data ?? [],
     [availableTemplatesQuery.data],
@@ -459,9 +446,6 @@ export default function AssignmentForm({
   );
 
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
-  useEffect(() => {
-    if (templateDialogOpen && activityTemplateId) void refreshSelectedTemplate();
-  }, [templateDialogOpen, activityTemplateId, refreshSelectedTemplate]);
   const [interactionSettingDialogOpen, setInteractionSettingDialogOpen] =
     useState(false);
 
@@ -671,9 +655,6 @@ export default function AssignmentForm({
     },
     [],
   );
-  const [dynamicGenerationPrompt] = useState(
-    initialDynamicGenerationPrompt || buildDefaultDynamicGenerationPrompt(),
-  );
 
   const [loading, setLoading] = useState(false);
   const readOnly = mode === "view";
@@ -849,13 +830,6 @@ export default function AssignmentForm({
       : botPromptConfig.conversation_start.subsequent_questions;
   };
 
-  // Switch activity type: rebuild the default prompts and apply the type's
-  // preselected config (interaction type + multimodal language support/actions).
-  /**
-   * Seed the prompt/eval/label/display/file state from a template's definition
-   * (copy-on-select snapshot). Shared by the template picker and the built-in
-   * kind fallback so both paths produce identical assignment state.
-   */
   const seedFromDefinition = (def: TemplateDefinition) => {
     let targetMode = currentAssessmentMode;
     const desired = def.defaults?.interactionType;
@@ -878,12 +852,52 @@ export default function AssignmentForm({
     setEvaluationPrompt(def.evaluationPrompt);
     setFeedbackFocus(def.defaultFeedbackFocusAreas);
     setUseStarDisplay(def.defaults?.display?.useStarDisplay ?? false);
-    if (def.defaults?.fileSubmission?.required) {
-      setFileSubmissionEnabled(true);
-      if (fileAllowedTypes.length === 0) {
-        setFileAllowedTypes([...DEFAULT_FILE_SUBMISSION_ALLOWED_TYPES]);
-      }
+    setFileSubmissionEnabled(def.defaults?.fileSubmission?.required ?? false);
+    if (def.defaults?.fileSubmission?.required && fileAllowedTypes.length === 0) {
+      setFileAllowedTypes([...DEFAULT_FILE_SUBMISSION_ALLOWED_TYPES]);
     }
+  };
+
+  const resetTemplateField = (field: string) => {
+    if (!activityDefinition) return;
+    const { defaults } = activityDefinition;
+    let paths = [field];
+    switch (field) {
+      case "evaluation_prompt":
+        setEvaluationPrompt(activityDefinition.evaluationPrompt);
+        break;
+      case "feedback_focus":
+        setFeedbackFocus(activityDefinition.defaultFeedbackFocusAreas);
+        break;
+      case "bot_prompt_config.system_prompt":
+        setBotPromptConfig(config => ({ ...config, system_prompt: activityDefinition.systemPrompt }));
+        break;
+      case "bot_prompt_config.conversation_start":
+        setBotPromptConfig(config => ({ ...config, conversation_start: { ...activityDefinition.conversationStart } }));
+        break;
+      case "use_star_display":
+        setUseStarDisplay(defaults.display?.useStarDisplay ?? false);
+        break;
+      case "file_submission_config.required":
+        setFileSubmissionEnabled(defaults.fileSubmission?.required ?? false);
+        break;
+      case "assessment_mode":
+        setAssessmentMode(defaults.interactionType ?? "voice");
+        break;
+      case "multimodal":
+        paths = ["bot_prompt_config.multimodal_actions.availableActions",
+          "bot_prompt_config.multimodal_actions.languageSupport.enabled", "bot_prompt_config.multimodal_interaction"];
+        setBotPromptConfig(config => withActivityTypeMultimodalDefaults({
+          ...config,
+          multimodal_actions: {
+            ...config.multimodal_actions, availableActions: undefined,
+            languageSupport: { ...config.multimodal_actions?.languageSupport, enabled: undefined },
+          },
+          multimodal_interaction: undefined,
+        }, defaults.multimodal, currentAssessmentMode));
+        break;
+    }
+    setTemplateResetPaths(previous => [...new Set([...previous, ...paths])]);
   };
 
   // Create mode: the initial prompt/eval/label/display/file state above is
@@ -901,56 +915,25 @@ export default function AssignmentForm({
     const row = availableTemplates.find((t) => t.id === activityTemplateId);
     if (!row) return;
     setActivityDefinition(row.definition);
-    setTemplateSyncedAt(row.updated_at);
     seedFromDefinition(row.definition);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, activityTemplateId, activityDefinition, availableTemplates]);
 
-  /** Teacher picked a template from the class palette → snapshot its definition. */
   const handleTemplateChange = (templateId: string) => {
     const row = availableTemplates.find((t) => t.id === templateId);
     if (!row) return;
+    setTemplateResetPaths([]);
     setActivityTemplateId(row.id);
     setActivityDefinition(row.definition);
-    setTemplateSyncedAt(row.updated_at);
     setActivityType(SYSTEM_TEMPLATE_ID_TO_KIND[row.id] ?? activityType);
     seedFromDefinition(row.definition);
   };
 
-  /** Re-pull the selected template's current definition into this assignment. */
-  const handleUpdateFromTemplate = async () => {
-    if (!activityTemplateId) return;
-    try {
-      // The class palette may have been cached before a platform edit in another tab.
-      const row = await refreshSelectedTemplate();
-      if (!row || row.id !== activityTemplateId) throw new Error("Current template is unavailable");
-      setActivityDefinition(row.definition);
-      setTemplateSyncedAt(row.updated_at);
-      seedFromDefinition(row.definition);
-      showSuccessToast("Latest template applied. Save the activity to use it.");
-    } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : "Could not load the latest template");
-    }
-  };
-
-  const isUpdateAvailable = useMemo(() => {
-    if (mode !== "edit" || !activityTemplateId || !templateSyncedAt)
-      return false;
-    const row = selectedTemplate?.id === activityTemplateId
-      ? selectedTemplate
-      : availableTemplates.find((t) => t.id === activityTemplateId);
-    if (!row) return false;
-    return (
-      new Date(row.updated_at).getTime() > new Date(templateSyncedAt).getTime()
-    );
-  }, [mode, activityTemplateId, availableTemplates, selectedTemplate, templateSyncedAt]);
-
   const handleActivityTypeChange = (value: string) => {
     const newType = value as ActivityType;
     setActivityType(newType);
-    // Built-in kind fallback (used before the class palette loads): point the
-    // provenance at the seeded system row and let the save path re-derive the
-    // snapshot from the registry (definition left null).
+    // Use registry defaults until the class palette supplies the live definition.
+    setTemplateResetPaths([]);
     setActivityTemplateId(SYSTEM_TEMPLATE_IDS[newType] ?? null);
     setActivityDefinition(null);
 
@@ -983,11 +966,9 @@ export default function AssignmentForm({
     setUseStarDisplay(def.defaults?.display?.useStarDisplay ?? false);
 
     // Apply the type's file-submission default (e.g. code review → required).
-    if (def.defaults?.fileSubmission?.required) {
-      setFileSubmissionEnabled(true);
-      if (fileAllowedTypes.length === 0) {
-        setFileAllowedTypes([...DEFAULT_FILE_SUBMISSION_ALLOWED_TYPES]);
-      }
+    setFileSubmissionEnabled(def.defaults?.fileSubmission?.required ?? false);
+    if (def.defaults?.fileSubmission?.required && fileAllowedTypes.length === 0) {
+      setFileAllowedTypes([...DEFAULT_FILE_SUBMISSION_ALLOWED_TYPES]);
     }
   };
 
@@ -1024,7 +1005,7 @@ export default function AssignmentForm({
       const question = candidate.questions[i];
 
       if (!teacherPromptOrFocus(question).trim()) {
-        return `Question ${i + 1}: ${question.dynamic_prompt ? "Guidelines for the question" : getActivityTypeLabels(activityType).question} is required`;
+        return `Question ${i + 1}: ${question.dynamic_prompt ? "Guidelines for the question" : activityLabels.question} is required`;
       }
 
       if (question.total_points <= 0) {
@@ -1087,7 +1068,7 @@ export default function AssignmentForm({
       activityType,
       activityTemplateId,
       activityDefinitionSnapshot: activityDefinition,
-      templateSyncedAt,
+      templateResetPaths,
       assessmentMode: currentAssessmentMode,
       isDraft: draft,
       responderFieldsConfig: isPublic ? responderFieldsConfig : undefined,
@@ -1102,7 +1083,7 @@ export default function AssignmentForm({
       requireAllAttempts,
       sharedContextEnabled,
       sharedContext: sharedContextEnabled ? sharedContext.trim() : undefined,
-      evaluationPrompt: evaluationPrompt.trim() || undefined,
+      evaluationPrompt: evaluationPrompt || undefined,
       feedbackFocus: normalizeFeedbackFocusAreas(feedbackFocus),
       experienceRatingEnabled,
       experienceRatingRequired: experienceRatingEnabled
@@ -1123,7 +1104,7 @@ export default function AssignmentForm({
         : null,
       dynamicQuestionsEnabled,
       dynamicGenerationPrompt: dynamicQuestionsEnabled
-        ? dynamicGenerationPrompt.trim() || null
+        ? initialDynamicGenerationPrompt?.trim() || null
         : null,
     };
   };
@@ -1417,6 +1398,21 @@ export default function AssignmentForm({
                     )}
                   </div>
                 )}
+                {!readOnly && activityTemplateId && activityDefinition && (
+                  <Select value="" onValueChange={resetTemplateField} disabled={effectiveDisabled}>
+                    <SelectTrigger aria-label="Use template default"><SelectValue placeholder="Use template default" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="bot_prompt_config.system_prompt">System prompt</SelectItem>
+                      <SelectItem value="bot_prompt_config.conversation_start">Conversation starter</SelectItem>
+                      <SelectItem value="evaluation_prompt">Evaluation prompt</SelectItem>
+                      <SelectItem value="feedback_focus">Feedback focus</SelectItem>
+                      <SelectItem value="use_star_display">Star display</SelectItem>
+                      <SelectItem value="file_submission_config.required">File requirement</SelectItem>
+                      <SelectItem value="assessment_mode">Interaction type</SelectItem>
+                      {currentAssessmentMode === "multimodal" && <SelectItem value="multimodal">Multimodal settings</SelectItem>}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
 
               <div className="space-y-1">
@@ -1540,6 +1536,7 @@ export default function AssignmentForm({
                   onQuestionOverrideChange={handleQuestionOverrideChange}
                   classDbId={classDbId}
                   activityType={activityType}
+                  templateDefinition={activityDefinition}
                   defaultSystemPrompt={botPromptConfig.system_prompt}
                   defaultConversationStart={getDefaultConversationStart(
                     question.order,
@@ -1556,7 +1553,7 @@ export default function AssignmentForm({
                   onClick={handleAddQuestion}
                   disabled={loading}
                 >
-                  + Add {getActivityTypeLabels(activityType).question}
+                  + Add {activityLabels.question}
                 </Button>
               </div>
             )}
@@ -1647,8 +1644,6 @@ export default function AssignmentForm({
         onOpenChange={setTemplateDialogOpen}
         items={templateDialogItems}
         onSelect={handleSelectTemplateItem}
-        updateAvailable={mode === "edit" && isUpdateAvailable}
-        onApplyUpdate={() => void handleUpdateFromTemplate()}
         createHref={`/teacher/classes/${classId}/settings/activity-templates/new`}
       />
       <InteractionSettingDialog
