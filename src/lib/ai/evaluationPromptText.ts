@@ -13,6 +13,23 @@ export interface DefaultEvaluationUserMessageInput {
   sharedContext?: string;
 }
 
+/** Keep the submission attached even when a teacher writes instructions without placeholders. */
+export function buildEvaluationUserMessage(input: DefaultEvaluationUserMessageInput, customPrompt?: string): string {
+  if (!customPrompt?.trim()) return buildDefaultEvaluationUserMessage(input);
+  const sections = [customPrompt];
+  for (const [label, value] of [
+    ["Question", input.questionPrompt],
+    ["Evaluation Rubric", input.rubric.map((r) => `- ${r.item} (${r.points} points)`).join("\n")],
+    ["Student's Answer", input.answerText],
+  ]) {
+    // A short answer such as "A" can occur incidentally in grading instructions.
+    if (value && (value.length < 8 || !customPrompt.includes(value))) {
+      sections.push(`${label}:\n${value}`);
+    }
+  }
+  return sections.join("\n\n");
+}
+
 /** Built-in evaluation user message, used when no custom evaluation prompt is set. */
 export function buildDefaultEvaluationUserMessage(
   input: DefaultEvaluationUserMessageInput,

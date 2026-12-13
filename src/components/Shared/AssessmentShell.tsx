@@ -363,6 +363,9 @@ export function AssessmentShell({
             questionPrompt: question.prompt,
             rubric: question.rubric,
             language,
+            fileSubmissionsContent,
+            supportLanguage: effectiveSupportLanguage,
+            expectedAnswer: question.expected_answer,
             ...(sharedContext && { shared_context: sharedContext }),
             ...(interpolatedEvalPrompt && {
               custom_evaluation_prompt: interpolatedEvalPrompt,
@@ -442,7 +445,7 @@ export function AssessmentShell({
       maxAttemptsReached, buildEvaluationPrompt, question,
       sharedContext, language, submissionId, onAnswerSave,
       logEvent, onAttemptCreated, feedbackRequiresApproval,
-      attemptsQuery,
+      attemptsQuery, fileSubmissionsContent, effectiveSupportLanguage,
     ],
   );
 

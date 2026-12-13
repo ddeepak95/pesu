@@ -24,7 +24,7 @@ import {
 import { EVALUATION_SYSTEM_SHARED_FOOTER } from "@/lib/activityTypes/registry";
 import {
   appendFeedbackFocusBlock,
-  buildDefaultEvaluationUserMessage,
+  buildEvaluationUserMessage,
 } from "@/lib/ai/evaluationPromptText";
 import {
   buildFeedbackFocusPromptText,
@@ -213,22 +213,19 @@ export function PromptPreview({
 
   const evaluationUserMessage = useMemo(() => {
     if (evaluationSystemPersona === undefined) return null;
-    const base = evaluationPrompt
-      ? interpolatedEvaluation
-      : buildDefaultEvaluationUserMessage({
+    const base = buildEvaluationUserMessage({
           questionPrompt: previewContext.question_prompt,
           rubric: question?.rubric ?? [],
           answerText: previewContext.answer_text,
           languageName: previewContext.language,
           sharedContext: previewContext.context_for_ai,
-        });
+        }, interpolatedEvaluation);
     return appendFeedbackFocusBlock(
       base,
       buildFeedbackFocusPromptText(feedbackFocusAreas ?? []),
     );
   }, [
     evaluationSystemPersona,
-    evaluationPrompt,
     interpolatedEvaluation,
     previewContext,
     question,

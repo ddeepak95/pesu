@@ -14,6 +14,8 @@ import {
   type AiCallContext,
 } from "@/lib/ai/gateway";
 import { evaluateSubmission } from "@/lib/ai/evaluateSubmission";
+import { buildRuntimeContext, interpolatePrompt } from "@/lib/promptInterpolation";
+import type { Assignment, Question } from "@/types/assignment";
 import { normalizeDefinition } from "@/lib/activityTypes/templates";
 import { classifyAiError } from "@/lib/ai/errors";
 import { logAppEvent } from "@/lib/logging/appLog";
@@ -41,6 +43,9 @@ interface EvaluateRequestBody {
   rubric: Array<{ item: string; points: number }>;
   language: string;
   shared_context?: string;
+  fileSubmissionsContent?: string;
+  supportLanguage?: string;
+  expectedAnswer?: string;
   custom_evaluation_prompt?: string;
   /**
    * When true the AI grade is written as a tentative per-attempt result (held —
@@ -151,13 +156,10 @@ export async function POST(request: NextRequest) {
     // Teacher "Feedback focus" areas steer the AI's feedback sections.
     const { data: assignmentConfig, error: configError } = await serviceClient
       .from("effective_assignments")
-      .select("activity_template_id, evaluation_prompt, feedback_focus, activity_definition_snapshot")
+      .select("activity_template_id, evaluation_prompt, feedback_focus, activity_definition_snapshot, title, student_instructions, max_attempts, shared_context, questions")
       .eq("assignment_id", assignmentId)
       .maybeSingle();
     if (configError) throw configError;
-    const customEvaluationPrompt = assignmentConfig?.activity_template_id
-      ? assignmentConfig.evaluation_prompt
-      : requestedEvaluationPrompt ?? assignmentConfig?.evaluation_prompt;
     const feedbackFocus =
       buildFeedbackFocusPromptText(
         parseFeedbackFocusAreas(assignmentConfig?.feedback_focus),
@@ -275,6 +277,19 @@ export async function POST(request: NextRequest) {
     }
 
     // --- Synchronous evaluation (instant tentative-or-final feedback) ---
+    let customEvaluationPrompt = assignmentConfig?.activity_template_id ? undefined : requestedEvaluationPrompt;
+    if (assignmentConfig?.evaluation_prompt && !customEvaluationPrompt) {
+      const questions: Question[] = assignmentConfig.questions ?? [];
+      const stored = questions.find((q) => q.id === questionId);
+      const context = buildRuntimeContext(
+        { ...assignmentConfig, questions } as Assignment,
+        { ...stored, id: questionId, order: questionOrder, prompt: questionPrompt,
+          dynamic_prompt: false, rubric, total_points: maxScore, supporting_content: stored?.supporting_content ?? "",
+          expected_answer: body.expectedAnswer ?? stored?.expected_answer },
+        language, attemptNumber, questionOrder, answerText, body.fileSubmissionsContent, body.supportLanguage,
+      );
+      customEvaluationPrompt = interpolatePrompt(assignmentConfig.evaluation_prompt, context);
+    }
     console.log(
       "[evaluate] Using custom evaluation prompt:",
       !!customEvaluationPrompt,
