@@ -1,3 +1,4 @@
+import { speechPhraseLength } from "@/lib/multimodal/speechPhraseLength";
 import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalogConfig";
 import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
@@ -581,7 +582,15 @@ export async function POST(request: NextRequest) {
 
         const pushFallbackTtsDelta = async (delta: string) => {
           pendingFallbackTts += delta;
-          if (shouldFlushFallbackTtsChunk(pendingFallbackTts)) {
+          if (ttsEntry.providerId === "google") {
+            let length = speechPhraseLength(pendingFallbackTts);
+            while (length > 0 && !aborted) {
+              const phrase = pendingFallbackTts.slice(0, length);
+              pendingFallbackTts = pendingFallbackTts.slice(length);
+              if (phrase.trim()) await flushFallbackTts(phrase, true);
+              length = speechPhraseLength(pendingFallbackTts);
+            }
+          } else if (shouldFlushFallbackTtsChunk(pendingFallbackTts)) {
             const flushText = pendingFallbackTts;
             pendingFallbackTts = "";
             await flushFallbackTts(flushText, true);

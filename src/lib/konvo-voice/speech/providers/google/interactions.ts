@@ -1,6 +1,7 @@
 import "server-only";
 
 import { EventSourceParserStream } from "eventsource-parser/stream";
+import { pcmToWavArrayBuffer } from "../../audioBufferToWav";
 import { GEMINI_TRANSCRIBE_LANGUAGE_CODES } from "../../../speechModelLocales";
 import type { SpeechUsage, SttProvider, SynthesizeInput, TtsProvider } from "../../types";
 
@@ -78,11 +79,19 @@ export const geminiSttProvider: SttProvider = {
   },
 };
 
+const sampleRate = 24000;
+
+function* audioChunks(parts: { type: string; data?: string }[]) {
+  for (const part of parts) {
+    if (part.type === "audio" && part.data) yield Buffer.from(part.data, "base64");
+  }
+}
+
 function speechRequest(input: SynthesizeInput, stream: boolean) {
   return postInteraction({
     model: input.apiModelId,
     input: [{ type: "user_input", content: [{ type: "text", text: input.text }] }],
-    response_format: { type: "audio", mime_type: stream ? "audio/l16" : "audio/wav", sample_rate: 24000 },
+    response_format: { type: "audio", mime_type: "audio/l16", sample_rate: sampleRate },
     generation_config: { speech_config: [{ voice: input.voice ?? "Kore" }] },
     stream,
   }, input.providerApiKey, input.signal);
@@ -91,31 +100,36 @@ function speechRequest(input: SynthesizeInput, stream: boolean) {
 export const geminiTtsProvider: TtsProvider = {
   id: "google",
   supportsStream: true,
-  streamFormat: { mimeType: "audio/L16", sampleRate: 24000 },
+  streamFormat: { mimeType: "audio/L16", sampleRate },
   async synthesize(input) {
     const response = await speechRequest(input, false);
     const interaction: Interaction = await response.json();
-    const audio = outputContent(interaction).find(part => part.type === "audio")?.data;
-    if (!audio) throw new Error("Gemini returned no speech audio.");
+    const pcm = Buffer.concat([...audioChunks(outputContent(interaction))]);
+    if (!pcm.length || pcm.length % 2 !== 0) throw new Error("Gemini returned incomplete speech audio.");
     input.onUsage?.(speechUsage(interaction));
-    return { audio: Buffer.from(audio, "base64"), mimeType: "audio/wav" };
+    return { audio: Buffer.from(pcmToWavArrayBuffer(pcm, sampleRate)), mimeType: "audio/wav" };
   },
   async *synthesizeStream(input) {
     const response = await speechRequest(input, true);
     if (!response.body) throw new Error("Gemini returned no speech stream.");
     const reader = response.body.pipeThrough(new TextDecoderStream())
       .pipeThrough(new EventSourceParserStream()).getReader();
-    let receivedAudio = false;
+    let audioBytes = 0;
     try {
       while (true) {
         const { value, done } = await reader.read();
         if (done) throw new Error("Gemini speech stream ended before completion.");
         const event = JSON.parse(value.data);
-        if (event.event_type === "step.delta" && event.delta?.type === "audio" && event.delta.data) {
-          receivedAudio = true;
-          yield Buffer.from(event.delta.data, "base64");
+        if (event.event_type === "step.start" || event.event_type === "step.delta") {
+          const parts = event.event_type === "step.delta"
+            ? [event.delta]
+            : event.step?.type === "model_output" ? event.step.content ?? [] : [];
+          for (const chunk of audioChunks(parts)) {
+            audioBytes += chunk.length;
+            yield chunk;
+          }
         } else if (event.event_type === "interaction.completed") {
-          if (!receivedAudio || event.interaction?.status !== "completed") {
+          if (!audioBytes || audioBytes % 2 !== 0 || event.interaction?.status !== "completed") {
             throw new Error("Gemini returned incomplete speech audio.");
           }
           input.onUsage?.(speechUsage(event.interaction));
