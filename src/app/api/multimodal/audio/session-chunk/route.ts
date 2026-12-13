@@ -49,40 +49,21 @@ export async function POST(request: NextRequest) {
     await file.save(bytes, {
       contentType: audio.type || "audio/wav",
       resumable: false,
+      predefinedAcl: "publicRead",
       metadata: { cacheControl: "private, max-age=0" },
     });
-    await file.makePublic();
     const audioFileUrl = file.publicUrl();
 
     const supabase = await createServerSupabaseClient();
-    const { data: current, error: currentError } = await supabase
-      .from("submission_session_audio")
-      .select("composite_audio_chunk_urls")
-      .eq("submission_id", submissionId)
-      .eq("question_order", questionOrder)
-      .eq("attempt_number", attemptNumber)
-      .maybeSingle();
-    if (currentError) throw currentError;
-
-    const urls = Array.isArray(current?.composite_audio_chunk_urls)
-      ? [...current.composite_audio_chunk_urls, audioFileUrl]
-      : [audioFileUrl];
-
-    const payload = {
-      submission_id: submissionId,
-      question_order: questionOrder,
-      question_id: questionId,
-      attempt_number: attemptNumber,
-      composite_audio_chunk_urls: urls,
-      recording_started_at: recordingStartedAt ?? null,
-      attempt_id: attemptId,
-    };
-
-    const { error } = await supabase
-      .from("submission_session_audio")
-      .upsert(payload, {
-        onConflict: "submission_id,question_order,attempt_number",
-      });
+    const { error } = await supabase.rpc("record_session_audio_chunk", {
+      p_submission_id: submissionId,
+      p_question_order: questionOrder,
+      p_question_id: questionId,
+      p_attempt_number: attemptNumber,
+      p_attempt_id: attemptId,
+      p_recording_started_at: recordingStartedAt,
+      p_url: audioFileUrl,
+    });
     if (error) throw error;
 
     return NextResponse.json({ ok: true, audioFileUrl });
