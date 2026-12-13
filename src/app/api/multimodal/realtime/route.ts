@@ -1,7 +1,11 @@
+import { directCardId } from "@/lib/multimodal/directCardId";
 import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalogConfig";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import {
+  createServiceRoleClient,
+  createServerSupabaseClient,
+} from "@/lib/supabase-server";
 import { getClassDbIdForAssignment } from "@/lib/assignments/assignmentClassCache";
 import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { quotaExceededResponse } from "@/lib/ai/metering/quota";
@@ -16,7 +20,7 @@ import { getLocaleLabel } from "@/lib/locales";
 import { resolveAutoActions } from "@/lib/multimodal/actions/registry";
 import { resolveActionModel } from "@/lib/multimodal/actions/resolveActionModel";
 import { dispatchAction } from "@/lib/multimodal/actions/dispatcher";
-import { insertChatMessage } from "@/lib/queries/chatMessages";
+import { actionInputSchema } from "@/lib/multimodal/actions/schema";
 import {
   authorizedDocumentActivity,
   retrieveDocumentContext,
@@ -25,7 +29,47 @@ import { DOCUMENT_GUIDED_TEMPLATE_ID } from "@/lib/activityTypes/templates";
 import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import type { Assignment, Question } from "@/types/assignment";
 
+const tokenCount = z.number().int().min(0).max(100_000_000);
+const commandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("heartbeat") }),
+  z.object({
+    type: z.literal("open"),
+    resume: z.string().max(8192).optional(),
+  }),
+  z.object({
+    type: z.literal("message"),
+    id: z.uuid(),
+    role: z.enum(["student", "assistant"]),
+    content: z.string().max(200000),
+  }),
+  z.object({
+    type: z.literal("action"),
+    callId: z.string().min(1).max(512),
+    chatMessageId: z.uuid(),
+    action: actionInputSchema,
+  }),
+  z.object({
+    type: z.literal("answer"),
+    id: z.uuid(),
+    index: z.number().int().min(0).max(30),
+  }),
+  z.object({
+    type: z.literal("lookup"),
+    question: z.string().min(1).max(12000),
+  }),
+  z.object({
+    type: z.literal("usage"),
+    input: tokenCount,
+    output: tokenCount,
+    thinking: tokenCount,
+    audioIn: tokenCount,
+    audioOut: tokenCount,
+  }),
+]);
+
 const requestSchema = z.object({
+  command: commandSchema,
+  lease: z.uuid().optional(),
   attemptId: z.uuid(),
   sessionId: z.uuid(),
   submissionId: z.string().min(1).max(100),
@@ -138,222 +182,288 @@ export async function POST(request: NextRequest) {
     userId: user?.id ?? null,
   };
   try {
-    const live = await resolveMeteredLive(context);
-    if (!live.configuredForActivities) {
+    const command = args.data.command;
+    const admin = createServiceRoleClient();
+    const lease =
+      command.type === "open" ? crypto.randomUUID() : args.data.lease;
+    if (!lease)
       return NextResponse.json(
-        {
-          error:
-            "Configure a Live model in AI settings to start this activity.",
-        },
-        { status: 409 },
+        { error: "Missing realtime session." },
+        { status: 403 },
       );
+    const leaseRow = () =>
+      admin
+        .from("realtime_browser_leases")
+        .delete()
+        .eq("attempt_id", attemptId)
+        .eq("lease_id", lease);
+    let invocationId: string | null = null;
+    if (command.type !== "open") {
+      const { data, error } = await admin
+        .from("realtime_browser_leases")
+        .update({ expires_at: new Date(Date.now() + 120000).toISOString() })
+        .eq("attempt_id", attemptId)
+        .eq("lease_id", lease)
+        .gt("expires_at", new Date().toISOString())
+        .select("invocation_id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data)
+        return NextResponse.json(
+          { error: "This Live session expired. Reconnect to continue." },
+          { status: 409 },
+        );
+      invocationId = data.invocation_id;
+      if (command.type === "heartbeat") return NextResponse.json({ ok: true });
     }
-    const config = assignment.bot_prompt_config;
-    const support = config?.multimodal_actions?.languageSupport?.enabled
-      ? args.data.supportLanguage
-      : undefined;
-    const prompt = interpolatePromptsForRuntime(
-      assignment,
-      question,
-      language,
-      context.attemptNumber,
-      args.data.fileSubmissionsContent,
-      support,
-    );
-    if (!prompt)
-      return NextResponse.json(
-        { error: "Activity prompt unavailable." },
-        { status: 409 },
-      );
-    const kind = assignment.activity_type ?? "learning";
-    const actions = [
-      ...new Set([
-        ...resolveAutoActions(assignment.activity_definition_snapshot, kind),
-        ...(config?.multimodal_actions?.availableActions ?? []),
-      ]),
-    ];
-    const docs =
-      assignment.activity_template_id === DOCUMENT_GUIDED_TEMPLATE_ID ||
-      assignmentId.startsWith("tp-")
-        ? await authorizedDocumentActivity(
-            assignmentId,
-            submissionId,
-            context.userId,
-          )
-        : null;
-    if (docs && !actions.includes("display_content"))
-      actions.push("display_content");
-    const learnerPrompt = await getClassLearnerPrompt(db, classDbId);
-    const system =
-      resolveMultimodalTurnCall({
-        nativeAudio: true,
-        systemPrompt: prompt.system_prompt,
-        greeting: prompt.greeting,
-        messages: [],
-        availableActions: actions,
-        activityType: kind,
-        activityDefinitionSnapshot: assignment.activity_definition_snapshot,
-        endConversation: config?.multimodal_actions?.endConversation,
-        primaryLanguageLabel: getLocaleLabel(language),
-        languageHelpAvailable: support
-          ? { languageLabel: getLocaleLabel(support) }
-          : undefined,
-      }).system +
-      (docs
-        ? "\nUse lookup_document before answering questions about the assigned document."
-        : "");
-    const { data: history, error } = await db
-      .from("chat_messages")
-      .select("role,content,id")
-      .eq("attempt_id", attemptId)
-      .eq("session_id", sessionId)
-      .order("created_at");
-    if (error) throw error;
-    const abort = new AbortController();
-    const stream = new ReadableStream({
-      start(controller) {
-        const signal = AbortSignal.any([abort.signal, request.signal]);
-        const emit = (event: Record<string, unknown>) => {
-          if (!signal.aborted)
-            controller.enqueue(
-              new TextEncoder().encode(JSON.stringify(event) + "\n"),
+    if (command.type === "message") {
+      const message = {
+        ai_invocation_id: invocationId,
+        id: command.id,
+        role: command.role,
+        content: command.content,
+        assignment_id: assignmentId,
+        submission_id: submissionId,
+        question_id: questionId,
+        question_order: question.order,
+        attempt_id: attemptId,
+        attempt_number: context.attemptNumber,
+        session_id: sessionId,
+      };
+      const { error } = await db.from("chat_messages").insert(message);
+      if (error?.code === "23505") {
+        const updated = await db
+          .from("chat_messages")
+          .update({ content: command.content })
+          .eq("id", command.id)
+          .eq("role", command.role)
+          .eq("attempt_id", attemptId)
+          .eq("session_id", sessionId)
+          .select("id")
+          .single();
+        if (updated.error) throw updated.error;
+      } else if (error) throw error;
+      return NextResponse.json({ ok: true });
+    }
+    return await runWithAiContext(
+      { userId: context.userId, classId: classDbId },
+      async () => {
+        if (command.type === "usage") {
+          const live = await resolveMeteredLive({
+            ...context,
+            admittedAtSessionStart: true,
+          });
+          if (invocationId) await live.finishBrowser(invocationId, command);
+          await leaseRow().throwOnError();
+          return NextResponse.json({ ok: true });
+        }
+        const config = assignment.bot_prompt_config;
+        const support = config?.multimodal_actions?.languageSupport?.enabled
+          ? args.data.supportLanguage
+          : undefined;
+        const prompt = interpolatePromptsForRuntime(
+          assignment,
+          question,
+          language,
+          context.attemptNumber,
+          args.data.fileSubmissionsContent,
+          support,
+        );
+        if (!prompt)
+          return NextResponse.json(
+            { error: "Activity prompt unavailable." },
+            { status: 409 },
+          );
+        const kind = assignment.activity_type ?? "learning";
+        const actions = [
+          ...new Set([
+            ...resolveAutoActions(
+              assignment.activity_definition_snapshot,
+              kind,
+            ),
+            ...(config?.multimodal_actions?.availableActions ?? []),
+          ]),
+        ];
+        const docs =
+          assignment.activity_template_id === DOCUMENT_GUIDED_TEMPLATE_ID ||
+          assignmentId.startsWith("tp-")
+            ? await authorizedDocumentActivity(
+                assignmentId,
+                submissionId,
+                context.userId,
+              )
+            : null;
+        if (docs && !actions.includes("display_content"))
+          actions.push("display_content");
+        const learnerPrompt = await getClassLearnerPrompt(db, classDbId);
+        const system =
+          resolveMultimodalTurnCall({
+            nativeAudio: true,
+            systemPrompt: prompt.system_prompt,
+            greeting: prompt.greeting,
+            messages: [],
+            availableActions: actions,
+            activityType: kind,
+            activityDefinitionSnapshot: assignment.activity_definition_snapshot,
+            endConversation: config?.multimodal_actions?.endConversation,
+            primaryLanguageLabel: getLocaleLabel(language),
+            languageHelpAvailable: support
+              ? { languageLabel: getLocaleLabel(support) }
+              : undefined,
+          }).system +
+          (docs
+            ? "\nUse lookup_document before answering questions about the assigned document."
+            : "");
+        const { data: history, error } = await db
+          .from("chat_messages")
+          .select("role,content,id")
+          .eq("attempt_id", attemptId)
+          .eq("session_id", sessionId)
+          .order("created_at");
+        if (error) throw error;
+        if (command.type === "open") {
+          const live = await resolveMeteredLive(context);
+          if (!live.configuredForActivities)
+            return NextResponse.json(
+              { error: "Configure a Live model for this activity." },
+              { status: 409 },
             );
-        };
-        if (history?.length) emit({ type: "history", messages: history });
-        void runWithAiContext(
-          { userId: context.userId, classId: classDbId },
-          async () => {
-            try {
-              await live.runSession({
-                textEnabled: config?.multimodal_interaction?.realtimeTextEnabled ?? true,
-                attemptId,
+          const claim = await admin.rpc("claim_realtime_browser_lease", {
+            p_attempt: attemptId,
+            p_lease: lease,
+          });
+          if (claim.error) throw claim.error;
+          if (!claim.data)
+            return NextResponse.json(
+              {
+                error:
+                  "Another Live conversation is open for this attempt. Close it or wait two minutes before reconnecting.",
+              },
+              { status: 409 },
+            );
+          try {
+            const { token, model, invocationId } = await live.authorizeBrowser(
+              {
                 system,
-                signal,
                 actions,
-                emit,
+                retrieve: Boolean(docs),
                 history: history ?? [],
-                async persist(id, role, content, invocationId) {
-                  await insertChatMessage(db, {
-                    id,
-                    role,
-                    content,
-                    assignment_id: assignmentId,
-                    submission_id: submissionId,
-                    question_id: questionId,
-                    question_order: question.order,
-                    attempt_id: attemptId,
-                    attempt_number: context.attemptNumber,
-                    session_id: sessionId,
-                    aiInvocationId: invocationId,
-                  });
-                  const previous = history?.find((m) => m.id === id);
-                  if (previous) previous.content = content;
-                  else history?.push({ id, role, content });
-                },
-                async action(action, chatMessageId) {
-                  const id = crypto.randomUUID();
-                  emit({
-                    type: "action_start",
-                    id,
-                    input: action,
-                    kind: action.kind,
-                    chatMessageId,
-                  });
-                  try {
-                    const handle = await resolveActionModel({
-                      context: {
-                        ...context,
-                        relatedEntity: { type: "chat_message_action", id },
-                      },
-                      kind: action.kind,
-                    });
-                    await dispatchAction({
-                      ...context,
-                      id,
-                      action,
-                      chatMessageId,
-                      handle,
-                      enqueue: emit,
-                      supabase: db,
-                      classId: classDbId,
-                      learnerPrompt,
-                      recentMessages: history?.slice(-6),
-                      languageLabel: getLocaleLabel(language),
-                      supportLanguageLabel: support
-                        ? getLocaleLabel(support)
-                        : undefined,
-                    });
-                  } catch {
-                    emit({
-                      type: "action_error",
-                      id,
-                      kind: action.kind,
-                      error: "Could not generate this activity card.",
-                    });
-                  }
-                },
-                async answer(id, index) {
-                  const { data } = await db
-                    .from("chat_message_actions")
-                    .select(
-                      "payload,response,chat_messages!inner(session_id,attempt_id)",
-                    )
-                    .eq("id", id)
-                    .eq("kind", "mcq")
-                    .eq("chat_messages.session_id", sessionId)
-                    .eq("chat_messages.attempt_id", attemptId)
-                    .maybeSingle();
-                  if (
-                    data?.response?.answeredIndex !== index ||
-                    !data?.payload?.choices?.[index]
-                  )
-                    return null;
-                  return (
-                    "The learner selected " +
-                    data.payload.choices[index] +
-                    " for " +
-                    data.payload.question +
-                    ". The answer was " +
-                    (index === data.payload.correctIndex
-                      ? "correct."
-                      : "incorrect.")
-                  );
-                },
-                retrieve: docs
-                  ? async (question) =>
-                      retrieveDocumentContext(
-                        docs.documents,
-                        [{ role: "student", content: question }],
-                        await resolveMeteredModel({
-                          context,
-                          appFunctionKey: "text.chat_tutoring",
-                        }),
-                      )
-                  : undefined,
-              });
-            } catch (error) {
-              const failure =
-                error instanceof Error
-                  ? error.message
-                  : "Live conversation failed.";
-              emit({ type: "error", error: failure });
-            } finally {
-              if (!abort.signal.aborted) controller.close();
-            }
+              },
+              command.resume,
+            );
+            await admin
+              .from("realtime_browser_leases")
+              .update({ invocation_id: invocationId })
+              .eq("attempt_id", attemptId)
+              .eq("lease_id", lease)
+              .select("attempt_id")
+              .single()
+              .throwOnError();
+            return NextResponse.json(
+              { token, model, lease, history: history ?? [] },
+              { headers: { "Cache-Control": "no-store" } },
+            );
+          } catch (error) {
+            await leaseRow();
+            throw error;
+          }
+        }
+        if (command.type === "lookup") {
+          if (!docs)
+            return NextResponse.json(
+              { error: "Document unavailable." },
+              { status: 403 },
+            );
+          const passages = await retrieveDocumentContext(
+            docs.documents,
+            [{ role: "student", content: command.question }],
+            await resolveMeteredModel({
+              context,
+              appFunctionKey: "text.chat_tutoring",
+            }),
+          );
+          return NextResponse.json({ passages });
+        }
+        if (command.type === "answer") {
+          const { data } = await db
+            .from("chat_message_actions")
+            .select(
+              "payload,response,chat_messages!inner(session_id,attempt_id)",
+            )
+            .eq("id", command.id)
+            .eq("kind", "mcq")
+            .eq("chat_messages.session_id", sessionId)
+            .eq("chat_messages.attempt_id", attemptId)
+            .maybeSingle();
+          if (
+            data?.response?.answeredIndex !== command.index ||
+            !data?.payload?.choices?.[command.index]
+          )
+            return NextResponse.json({ text: null });
+          return NextResponse.json({
+            text:
+              "The learner selected " +
+              data.payload.choices[command.index] +
+              " for " +
+              data.payload.question +
+              ". The answer was " +
+              (command.index === data.payload.correctIndex
+                ? "correct."
+                : "incorrect."),
+          });
+        }
+        const { action, chatMessageId, callId } = command;
+        const id = await directCardId(attemptId, chatMessageId, callId);
+        if (
+          !actions.includes(action.kind) ||
+          !history?.some(
+            (m) => m.id === chatMessageId && m.role === "assistant",
+          )
+        ) {
+          return NextResponse.json(
+            { error: "Unavailable activity card." },
+            { status: 403 },
+          );
+        }
+        const existing = await db
+          .from("chat_message_actions")
+          .select("payload")
+          .eq("id", id)
+          .eq("chat_message_id", chatMessageId)
+          .eq("submission_id", submissionId)
+          .maybeSingle()
+          .throwOnError();
+        if (existing.data?.payload)
+          return NextResponse.json({
+            events: [
+              { type: "action_payload", id, data: existing.data.payload },
+            ],
+          });
+        const events: Record<string, unknown>[] = [];
+        const handle = await resolveActionModel({
+          context: {
+            ...context,
+            relatedEntity: { type: "chat_message_action", id },
           },
-        ).catch((error) => console.error("[multimodal/realtime]", error));
+          kind: action.kind,
+        });
+        await dispatchAction({
+          ...context,
+          id,
+          action,
+          chatMessageId,
+          handle,
+          enqueue: (event) => events.push(event),
+          supabase: db,
+          classId: classDbId,
+          learnerPrompt,
+          recentMessages: history.slice(-6),
+          languageLabel: getLocaleLabel(language),
+          supportLanguageLabel: support ? getLocaleLabel(support) : undefined,
+        });
+        return NextResponse.json({ events });
       },
-      cancel() {
-        abort.abort();
-      },
-    });
-    return new Response(stream, {
-      headers: {
-        "Content-Type": "application/x-ndjson",
-        "Cache-Control": "no-store, no-transform",
-        "X-Accel-Buffering": "no",
-      },
-    });
+    );
   } catch (error) {
     const denied =
       catalogNotConfiguredResponse(error) ??

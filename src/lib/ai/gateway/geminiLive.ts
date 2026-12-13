@@ -4,14 +4,14 @@ import { loadConversationCatalog } from "@/lib/ai/catalog/buildEffectiveRuntime"
 import { resolveCreditContext } from "@/lib/ai/metering/quota";
 import {
   completeAiInvocation,
-  failAiInvocation,
   startAiInvocation,
   scheduleFailAiInvocation,
 } from "@/lib/ai/logging/recordInvocation";
 import { AiNotConfiguredError } from "@/lib/ai/credentials/resolve";
 import type { AiCallContext } from "./model";
 import { GEMINI_LIVE_MODEL } from "@/lib/multimodal/conversationMode";
-import { runRealtimeSession } from "./realtimeSession";
+import { issueBrowserToken, type BrowserSetup } from "./browserLive";
+import { createServiceRoleClient } from "@/lib/supabase-server";
 import { runGeminiLiveTurn } from "./geminiLiveTransport";
 
 export async function resolveMeteredLive(context: AiCallContext) {
@@ -28,41 +28,82 @@ export async function resolveMeteredLive(context: AiCallContext) {
   };
   return {
     meta,
-    configuredForActivities: runtime.functions.realtime_dialogue?.modelId === GEMINI_LIVE_MODEL,
-    async runSession(input: Omit<Parameters<typeof runRealtimeSession>[0], "usage" | "onProviderStart" | "apiKey" | "persist"> & {
-      persist: (id: string, role: "student" | "assistant", text: string, invocationId: string | null) => Promise<void>;
-    }) {
-      let invocationId: string | null = null;
-      let started = 0;
-      const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-      const details = { audioInputTokens: 0, audioOutputTokens: 0, reasoningTokens: 0 };
-      let failure: unknown;
-      try {
-        await runRealtimeSession({
-          ...input, apiKey,
-          persist: (id, role, text) => input.persist(id, role, text, invocationId),
-          async onProviderStart() {
-            started = Date.now();
-            invocationId = await startAiInvocation({ ...context, ...credit, classId: context.classDbId, model: meta,
-              appFunctionKey: "realtime_dialogue", usageType: "realtime_dialogue", sdkRequest: { system: input.system, actions: input.actions } });
-          },
-          usage(record) {
-            usage.promptTokens += record.promptTokenCount ?? 0;
-            usage.completionTokens += (record.responseTokenCount ?? 0) + (record.thoughtsTokenCount ?? 0);
-            usage.totalTokens += record.totalTokenCount ?? 0;
-            details.reasoningTokens += record.thoughtsTokenCount ?? 0;
-            details.audioInputTokens += record.promptTokensDetails?.find(t => t.modality === "AUDIO")?.tokenCount ?? 0;
-            details.audioOutputTokens += record.responseTokensDetails?.find(t => t.modality === "AUDIO")?.tokenCount ?? 0;
-          },
-        });
-      } catch (error) {
-        failure = error;
-        throw error;
-      } finally {
-        if (invocationId && failure && !usage.totalTokens) await failAiInvocation(invocationId, failure, started);
-        else if (invocationId) await completeAiInvocation(invocationId, { sdkResponse: { ended: failure ? "disconnected" : "closed" }, usage,
-          tokenDetails: details, sessionMs: Date.now() - started, metricSource: "measured" }, started);
-      }
+    configuredForActivities:
+      runtime.functions.realtime_dialogue?.modelId === GEMINI_LIVE_MODEL,
+    async authorizeBrowser(options: BrowserSetup, resume?: string) {
+      const token = await issueBrowserToken(apiKey, options, resume);
+      const invocationId = await startAiInvocation({
+        ...context,
+        ...credit,
+        classId: context.classDbId,
+        model: meta,
+        appFunctionKey: "realtime_dialogue",
+        usageType: "realtime_dialogue",
+        sdkRequest: {
+          system: options.system,
+          actions: options.actions,
+          transport: "browser",
+        },
+      });
+      return { ...token, invocationId };
+    },
+    async finishBrowser(
+      id: string,
+      record: {
+        input: number;
+        output: number;
+        thinking: number;
+        audioIn: number;
+        audioOut: number;
+      },
+    ) {
+      // Claim this attempt's invocation before metering, including on repeated close requests.
+      const db = createServiceRoleClient();
+      const { data, error } = await db
+        .from("ai_invocations")
+        .update({ completed_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("attempt_id", context.attemptId)
+        .eq("session_id", context.sessionId)
+        .eq("usage_type", "realtime_dialogue")
+        .is("completed_at", null)
+        .select("started_at")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return;
+      const started = Date.parse(data.started_at);
+      const sessionMs = Math.max(0, Date.now() - started);
+      // Browser-forwarded usage is an estimate. Limit the exposure of a single
+      // report using elapsed server time, including headroom for repeated context.
+      const seconds = Math.ceil(sessionMs / 1000);
+      const plausible =
+        record.audioIn <= record.input &&
+        record.audioOut <= record.output &&
+        record.input <= 32768 + 2048 * seconds &&
+        record.output + record.thinking <= 4096 + 256 * seconds;
+      await completeAiInvocation(
+        id,
+        {
+          sdkResponse: { transport: "browser", usageAccepted: plausible },
+          usage: plausible
+            ? {
+                promptTokens: record.input,
+                completionTokens: record.output + record.thinking,
+                totalTokens: record.input + record.output + record.thinking,
+              }
+            : undefined,
+          tokenDetails: plausible
+            ? {
+                audioInputTokens: record.audioIn,
+                audioOutputTokens: record.audioOut,
+                reasoningTokens: record.thinking,
+              }
+            : undefined,
+          metricSource: "estimated",
+          sessionMs,
+        },
+        started,
+      );
     },
     async run(
       input: Omit<

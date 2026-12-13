@@ -4,7 +4,6 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "realtime:relay": "node scripts/realtime-relay.mjs",
     "build": "next build",
     "prebuild": "npm run validate:ai-metering",
     "start": "next start",
