@@ -3,6 +3,7 @@
 import useSWR from "swr";
 
 interface InteractionSupportResponse {
+  realtimeAvailable: boolean;
   /** Chat model supports direct audio input (gates the direct-audio toggle). */
   audioInputSupported: boolean;
   /** A genuinely-usable speech_to_text binding exists. */
@@ -29,9 +30,9 @@ async function fetchInteractionSupport(
 }
 
 /**
- * Multimodal interaction capabilities for a class — direct-audio support, STT
+ * Multimodal interaction capabilities for a class â€” direct-audio support, STT
  * support, and the combined audio-input availability. Gates the teacher config
- * toggles. See dev-docs/multimodal-interaction-config-plan.md §3g/§6.
+ * toggles. See dev-docs/multimodal-interaction-config-plan.md Â§3g/Â§6.
  */
 export function useAudioInputSupport(classDbId: string | null | undefined) {
   return useSWR<InteractionSupportResponse>(
@@ -54,4 +55,13 @@ export function useInteractionSupportByAssignment(
     () =>
       fetchInteractionSupport(`assignmentId=${encodeURIComponent(assignmentId!)}`),
   );
+}
+
+export function useMultimodalSupportedLocales(classDbId: string | null | undefined, realtime: boolean) {
+  return useSWR<string[]>(classDbId ? ["multimodal-supported-locales", classDbId, realtime] : null, async () => {
+    const query = new URLSearchParams({ classDbId: classDbId!, realtime: String(realtime) });
+    const response = await fetch("/api/multimodal/supported-locales?" + query);
+    if (!response.ok) throw new Error("Could not load conversation languages.");
+    return (await response.json()).supportedLocales;
+  });
 }

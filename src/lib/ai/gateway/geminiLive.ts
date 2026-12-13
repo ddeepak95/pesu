@@ -4,12 +4,14 @@ import { loadConversationCatalog } from "@/lib/ai/catalog/buildEffectiveRuntime"
 import { resolveCreditContext } from "@/lib/ai/metering/quota";
 import {
   completeAiInvocation,
+  failAiInvocation,
   startAiInvocation,
   scheduleFailAiInvocation,
 } from "@/lib/ai/logging/recordInvocation";
 import { AiNotConfiguredError } from "@/lib/ai/credentials/resolve";
 import type { AiCallContext } from "./model";
 import { GEMINI_LIVE_MODEL } from "@/lib/multimodal/conversationMode";
+import { runRealtimeSession } from "./realtimeSession";
 import { runGeminiLiveTurn } from "./geminiLiveTransport";
 
 export async function resolveMeteredLive(context: AiCallContext) {
@@ -26,6 +28,42 @@ export async function resolveMeteredLive(context: AiCallContext) {
   };
   return {
     meta,
+    configuredForActivities: runtime.functions.realtime_dialogue?.modelId === GEMINI_LIVE_MODEL,
+    async runSession(input: Omit<Parameters<typeof runRealtimeSession>[0], "usage" | "onProviderStart" | "apiKey" | "persist"> & {
+      persist: (id: string, role: "student" | "assistant", text: string, invocationId: string | null) => Promise<void>;
+    }) {
+      let invocationId: string | null = null;
+      let started = 0;
+      const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+      const details = { audioInputTokens: 0, audioOutputTokens: 0, reasoningTokens: 0 };
+      let failure: unknown;
+      try {
+        await runRealtimeSession({
+          ...input, apiKey,
+          persist: (id, role, text) => input.persist(id, role, text, invocationId),
+          async onProviderStart() {
+            started = Date.now();
+            invocationId = await startAiInvocation({ ...context, ...credit, classId: context.classDbId, model: meta,
+              appFunctionKey: "realtime_dialogue", usageType: "realtime_dialogue", sdkRequest: { system: input.system, actions: input.actions } });
+          },
+          usage(record) {
+            usage.promptTokens += record.promptTokenCount ?? 0;
+            usage.completionTokens += (record.responseTokenCount ?? 0) + (record.thoughtsTokenCount ?? 0);
+            usage.totalTokens += record.totalTokenCount ?? 0;
+            details.reasoningTokens += record.thoughtsTokenCount ?? 0;
+            details.audioInputTokens += record.promptTokensDetails?.find(t => t.modality === "AUDIO")?.tokenCount ?? 0;
+            details.audioOutputTokens += record.responseTokensDetails?.find(t => t.modality === "AUDIO")?.tokenCount ?? 0;
+          },
+        });
+      } catch (error) {
+        failure = error;
+        throw error;
+      } finally {
+        if (invocationId && failure && !usage.totalTokens) await failAiInvocation(invocationId, failure, started);
+        else if (invocationId) await completeAiInvocation(invocationId, { sdkResponse: { ended: failure ? "disconnected" : "closed" }, usage,
+          tokenDetails: details, sessionMs: Date.now() - started, metricSource: "measured" }, started);
+      }
+    },
     async run(
       input: Omit<
         Parameters<typeof runGeminiLiveTurn>[0],

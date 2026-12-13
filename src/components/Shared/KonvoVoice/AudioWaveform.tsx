@@ -10,6 +10,7 @@ interface AudioWaveformProps {
   barCount?: number;
   className?: string;
   height?: number;
+  sensitivity?: "normal" | "low";
 }
 
 const DEFAULT_DISPLAY_HEIGHT = 56;
@@ -97,6 +98,7 @@ export function AudioWaveform({
   barCount: requestedBarCount = 0,
   className = "",
   height = DEFAULT_DISPLAY_HEIGHT,
+  sensitivity = "normal",
 }: AudioWaveformProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -289,7 +291,9 @@ export function AudioWaveform({
 
       const smoothed = smoothValues(gated);
       const values = applyAutoLevel(smoothed);
-      drawBars(values, w, h, 0.38);
+      // Fade in with mic volume so automatic leveling cannot amplify room noise.
+      const micLevel = Math.min(1, Math.max(0, (rms - 0.008) / 0.055));
+      drawBars(sensitivity === "low" ? values.map(v => v * micLevel) : values, w, h, 0.38);
       rafRef.current = requestAnimationFrame(draw);
     };
 
@@ -301,7 +305,7 @@ export function AudioWaveform({
       smoothedRef.current = [];
       peakHoldRef.current = 0.28;
     };
-  }, [requestedBarCount, mode, analyser, active, height]);
+  }, [requestedBarCount, mode, analyser, active, height, sensitivity]);
 
   if (mode === "none") return null;
 

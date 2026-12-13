@@ -97,6 +97,8 @@ const defaultsSchema = z.object({
       availableActions: z.array(actionKindSchema).optional(),
       interactionConfig: z
         .object({
+          realtimeConversation: z.boolean().optional(),
+          realtimeTextEnabled: z.boolean().optional(),
           input: z
             .object({
               modes: z.array(z.enum(["text", "audio"])).optional(),

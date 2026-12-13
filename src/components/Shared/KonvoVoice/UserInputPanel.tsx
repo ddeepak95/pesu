@@ -49,6 +49,9 @@ interface UserInputPanelProps {
   submissionId?: string;
   /** Optional control rendered directly above the mic button (e.g. STT language toggle). */
   micAccessory?: ReactNode;
+  microphoneControl?: ReactNode;
+  listeningAnalyser?: AnalyserNode | null;
+  listeningDisabled?: boolean;
   /** Optional status above Send in the text-only composer. */
   sendAccessory?: ReactNode;
 }
@@ -74,6 +77,9 @@ export function UserInputPanel({
   allowCopyPaste,
   submissionId,
   micAccessory,
+  microphoneControl,
+  listeningAnalyser,
+  listeningDisabled,
   sendAccessory,
 }: UserInputPanelProps) {
   const micDisabled =
@@ -115,6 +121,48 @@ export function UserInputPanel({
     onSubmit: onTextSubmit,
     textareaRef,
   });
+
+  if (microphoneControl || (variant === "assessment" && textEnabled && !audioEnabled)) {
+    return (
+      <div className="w-full rounded-2xl border bg-background p-3 shadow-sm sm:p-4">
+        <div className="flex min-h-5 items-center gap-2">
+          <span className="text-sm font-semibold">You</span>
+          <span role="status" className="text-xs text-muted-foreground">
+            {listeningDisabled ? "Listening disabled" : listeningAnalyser ? <span className="sr-only">Microphone active</span> : null}
+          </span>
+          {listeningAnalyser && (
+            <div aria-hidden="true" className="w-32 motion-reduce:hidden">
+              <AudioWaveform analyser={listeningAnalyser} sensitivity="low" active height={18} barCount={18} />
+            </div>
+          )}
+        </div>
+        {textEnabled && (
+          <Textarea
+            ref={textareaRef}
+            aria-label="Your message"
+            rows={2}
+            maxLength={maxLength}
+            value={textValue}
+            {...guards}
+            onFocus={() => setTextFocused(true)}
+            onBlur={() => setTextFocused(false)}
+            disabled={inputsDisabled}
+            placeholder="Type a message…"
+            className="mt-2 min-h-14 max-h-40 resize-y border-0 bg-transparent px-1 shadow-none dark:bg-transparent"
+          />
+        )}
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+          {microphoneControl}
+          {textEnabled && (
+            <Button type="button" size="sm" className="rounded-xl" disabled={!textHasInput || !canSubmitText || inputsDisabled}
+              onClick={onTextSubmit}>
+              <Send /> Send
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (variant === "composer") {
     return (
@@ -159,8 +207,9 @@ export function UserInputPanel({
         micDisabled && !showTextBox && "opacity-60",
       )}
     >
-      <div className="absolute top-4 left-4 z-10">
+      <div className="absolute top-4 left-4 z-10 flex items-center gap-2">
         <p className="font-semibold text-foreground">You</p>
+        {recorder?.isRecording && <span role="status" className="sr-only">Microphone active</span>}
       </div>
 
       <div className="absolute inset-0 flex items-stretch gap-3 px-4 pt-11 pb-3">

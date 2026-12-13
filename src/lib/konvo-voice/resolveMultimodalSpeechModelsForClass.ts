@@ -1,4 +1,7 @@
-import { conversationMode, GEMINI_LIVE_MODEL } from "@/lib/multimodal/conversationMode";
+import { conversationMode, GEMINI_LIVE_MODEL, usesTextTutor } from "@/lib/multimodal/conversationMode";
+import type { MultimodalInteractionConfig } from "@/lib/multimodal/turnConfig";
+import { getAppLocaleTags } from "@/lib/locales";
+import { isTtsModelLocaleSupported } from "./speechModelLocales";
 import "server-only";
 
 import { DEFAULT_KONVO_SESSION_CONFIG } from "@/components/Shared/KonvoVoice/defaultSessionConfig";
@@ -18,14 +21,20 @@ export interface ResolvedMultimodalSpeechModels {
 export async function resolveMultimodalSpeechModelsForAssignment(
   assignmentId: string,
 ): Promise<ResolvedMultimodalSpeechModels | null> {
-  const classDbId = await getClassDbIdForAssignment(await createServerSupabaseClient(), assignmentId);
+  const db = await createServerSupabaseClient();
+  const [classDbId, activity] = await Promise.all([
+    getClassDbIdForAssignment(db, assignmentId),
+    db.from("effective_assignments").select("bot_prompt_config").eq("assignment_id", assignmentId).maybeSingle(),
+  ]);
+  if (activity.error) throw activity.error;
   if (classDbId === undefined) return null;
 
-  return resolveMultimodalSpeechModelsForClass(classDbId);
+  return resolveMultimodalSpeechModelsForClass(classDbId, activity.data?.bot_prompt_config?.multimodal_interaction);
 }
 
 export async function resolveMultimodalSpeechModelsForClass(
   classDbId: string | null,
+  interaction?: MultimodalInteractionConfig,
 ): Promise<ResolvedMultimodalSpeechModels> {
   const runtime = await loadConversationCatalog(classDbId);
   const sttBinding = resolveCatalogFunctionBinding(runtime, "speech_to_text");
@@ -51,10 +60,20 @@ export async function resolveMultimodalSpeechModelsForClass(
   const ttsConfigured = Boolean(ttsBinding?.modelId && ttsModel?.status === "available" && ttsProviderKey);
   const ttsModelId = ttsConfigured ? ttsBinding!.modelId : DEFAULT_KONVO_SESSION_CONFIG.ttsModelId;
 
-  const nativeAudio = conversationMode(runtime.functions.realtime_dialogue) === GEMINI_LIVE_MODEL;
+  let supportedLocales: string[];
+  if (usesTextTutor(interaction)) {
+    supportedLocales = getAppLocaleTags();
+    if (interaction?.output?.speechMode === "on_demand" && ttsConfigured) {
+      supportedLocales = supportedLocales.filter(locale => isTtsModelLocaleSupported(ttsModelId, locale));
+    }
+  } else if (interaction?.realtimeConversation || conversationMode(runtime.functions.realtime_dialogue) === GEMINI_LIVE_MODEL) {
+    supportedLocales = getModelEntry(GEMINI_LIVE_MODEL)?.supportedLanguageCodes ?? [];
+  } else {
+    supportedLocales = intersectSpeechLocales(sttModelId, ttsModelId);
+  }
   return {
     ttsConfigured,
-    supportedLocales: nativeAudio ? getModelEntry(GEMINI_LIVE_MODEL)?.supportedLanguageCodes ?? [] : intersectSpeechLocales(sttModelId, ttsModelId),
+    supportedLocales,
     sttModelId,
     ttsModelId,
   };

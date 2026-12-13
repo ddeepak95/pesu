@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { supportedLocales } =
-      await resolveMultimodalSpeechModelsForClass(classDbId);
+      await resolveMultimodalSpeechModelsForClass(classDbId, { realtimeConversation: request.nextUrl.searchParams.get("realtime") === "true" });
 
     return NextResponse.json({
       supportedLocales,

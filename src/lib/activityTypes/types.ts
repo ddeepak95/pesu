@@ -76,6 +76,8 @@ export interface ActivityTypeDefaults {
      * reshape.
      */
     interactionConfig?: {
+      realtimeConversation?: boolean;
+      realtimeTextEnabled?: boolean;
       input?: {
         /** Preselects which input methods the learner can use. Unset ⇒ audio-only. */
         modes?: ("text" | "audio")[];

@@ -55,6 +55,8 @@ export function toEditorDefinition(real: RealDefinition): EditorDefinition {
         availableActions: (real.defaults?.multimodal?.availableActions ??
           []) as ActionKind[],
         interactionConfig: {
+          realtimeConversation: real.defaults?.multimodal?.interactionConfig?.realtimeConversation ?? false,
+          realtimeTextEnabled: real.defaults?.multimodal?.interactionConfig?.realtimeTextEnabled ?? true,
           input: {
             modes: [
               ...(real.defaults?.multimodal?.interactionConfig?.input?.modes ?? [
@@ -106,6 +108,8 @@ export function fromEditorDefinition(
           editor.defaults.multimodal.languageSupportEnabled,
         availableActions: [...editor.defaults.multimodal.availableActions],
         interactionConfig: {
+          realtimeConversation: editor.defaults.multimodal.interactionConfig.realtimeConversation ?? false,
+          realtimeTextEnabled: editor.defaults.multimodal.interactionConfig.realtimeTextEnabled ?? true,
           input: {
             modes: [...editor.defaults.multimodal.interactionConfig.input.modes],
             audioDelivery:

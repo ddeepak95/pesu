@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { getStorageBucket } from "@/lib/firebase-admin";
+import { saveRecordingAudio } from "@/lib/multimodal/saveRecordingAudio";
 
 function asInt(value: FormDataEntryValue | null): number | null {
   if (typeof value !== "string") return null;
@@ -41,18 +41,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (submissionId.startsWith("tp-")) return NextResponse.json({ ok: true });
-    const bucket = getStorageBucket();
     const bytes = Buffer.from(await audio.arrayBuffer());
     const safeSubmissionId = submissionId.replaceAll("/", "_").replaceAll("\\", "_");
     const storagePath = `voice-recordings/${safeSubmissionId}/${questionOrder}/${attemptNumber}/session_composite_chunk_${String(chunkIndex).padStart(3, "0")}.wav`;
-    const file = bucket.file(storagePath);
-    await file.save(bytes, {
-      contentType: audio.type || "audio/wav",
-      resumable: false,
-      predefinedAcl: "publicRead",
-      metadata: { cacheControl: "private, max-age=0" },
-    });
-    const audioFileUrl = file.publicUrl();
+    const audioFileUrl = await saveRecordingAudio(storagePath, bytes, audio.type || "audio/wav");
 
     const supabase = await createServerSupabaseClient();
     const { error } = await supabase.rpc("record_session_audio_chunk", {

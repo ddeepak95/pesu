@@ -1,4 +1,4 @@
-import { conversationMode, GEMINI_LIVE_MODEL } from "@/lib/multimodal/conversationMode";
+import { conversationMode, GEMINI_LIVE_MODEL, usesTextTutor } from "@/lib/multimodal/conversationMode";
 import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalogConfig";
 import { NextRequest, NextResponse } from "next/server";
@@ -100,7 +100,16 @@ export async function POST(request: NextRequest) {
     logContext.classId = classDbId;
 
     const runtime = await loadConversationCatalog(classDbId);
-    const defaultMode = conversationMode(runtime.functions.realtime_dialogue);
+    const { data: activity, error: activityError } = await supabase.from("assignments")
+      .select("activity_template_id,preview_source_id").eq("assignment_id", assignmentId).single();
+    if (activityError) throw activityError;
+    const { data: effective, error: configError } = await supabase.from("effective_assignments")
+      .select("bot_prompt_config").eq("assignment_id", assignmentId).single();
+    if (configError) throw configError;
+    const interaction = effective.bot_prompt_config?.multimodal_interaction;
+    const defaultMode = interaction?.realtimeConversation
+      ? "gemini-4-live-hands-free"
+      : usesTextTutor(interaction) ? "standard" : conversationMode(runtime.functions.realtime_dialogue);
     try {
       if (classDbId) await assertSessionCanStart({ classDbId });
     } catch (error) {
@@ -122,7 +131,10 @@ export async function POST(request: NextRequest) {
     }
 
     function checkEngine(mode: string) {
-      if (mode === GEMINI_LIVE_MODEL) {
+      if (mode === "gemini-4-live-hands-free" && runtime.functions.realtime_dialogue?.modelId !== GEMINI_LIVE_MODEL) {
+        throw new AiNotConfiguredError("Configure a Live model in AI settings to start this realtime activity.");
+      }
+      if (mode === GEMINI_LIVE_MODEL || mode === "gemini-4-live-hands-free") {
         if (!runtime.providerApiKeys.google) throw new AiNotConfiguredError("Activate Google in AI settings to start this Live conversation.");
       } else if (!isCatalogConfiguredForClass(runtime, resolveCatalogFunctionBinding(runtime, "text", "chat_tutoring"))) {
         throw new AiNotConfiguredError();
@@ -169,9 +181,7 @@ export async function POST(request: NextRequest) {
         .select("conversation_mode").eq("id", attempt.id).single().throwOnError()).data.conversation_mode;
     }
     checkEngine(mode ?? defaultMode);
-    const { data: activity, error: activityError } = await supabase.from("assignments")
-      .select("activity_template_id,preview_source_id").eq("assignment_id", assignmentId).single();
-    if (activityError) throw activityError;
+
     if (!preview) await ensureAttemptSession(supabase, {
       id: sessionId,
       submissionId,
@@ -181,7 +191,8 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
-      conversationMode: mode,
+      conversationMode: mode === "gemini-4-live-hands-free" ? GEMINI_LIVE_MODEL : mode,
+      realtimeConversation: mode === "gemini-4-live-hands-free",
       documentGuided: (assignmentId.startsWith("tp-") ? activity.preview_source_id : activity.activity_template_id) === DOCUMENT_GUIDED_TEMPLATE_ID,
       attemptId: attempt.id,
       attemptNumber: attempt.attempt_number,

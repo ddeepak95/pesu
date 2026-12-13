@@ -257,14 +257,19 @@ export async function POST(request: NextRequest) {
         .eq("submission_questions.submissions.assignment_id", assignmentId).maybeSingle();
       if (error) throw error;
       if (!data) return NextResponse.json({ error: "Attempt not found" }, { status: 404 });
+      if (data.conversation_mode === "gemini-4-live-hands-free") {
+        return NextResponse.json({ error: "Use the active realtime session for this attempt." }, { status: 409 });
+      }
       nativeAudio = data.conversation_mode === "gemini-4-live";
     }
     if (nativeAudio && latestUserAudio && (latestUserAudio.mimeType !== "audio/pcm;rate=16000" ||
         latestUserAudio.base64.length > 4 * 1024 * 1024)) {
       return NextResponse.json({ error: "Invalid or oversized Live recording." }, { status: 400 });
     }
-    const ttsEntry = nativeAudio ? undefined : getCatalogEntry(ttsModelId);
-    if (!nativeAudio && !ttsEntry) {
+    const noSpeech = body.noSpeech === true;
+    const suppressAutoTts = nativeAudio || noSpeech || (body.speechMode ?? "automatic") !== "automatic";
+    const ttsEntry = suppressAutoTts ? undefined : getCatalogEntry(ttsModelId);
+    if (!suppressAutoTts && !ttsEntry) {
       return NextResponse.json(
         { error: "Selected TTS model unavailable or provider not configured" },
         { status: 400 },
@@ -276,7 +281,7 @@ export async function POST(request: NextRequest) {
     // writes in native script). No per-turn voice switching.
     let voice: string;
     try {
-      voice = nativeAudio ? "" : resolveTtsVoice(ttsModelId, language);
+      voice = ttsEntry ? resolveTtsVoice(ttsModelId, language) : "";
     } catch (error) {
       if (error instanceof KonvoLocaleVoiceError) {
         return NextResponse.json({ error: error.message }, { status: 400 });
@@ -470,12 +475,6 @@ export async function POST(request: NextRequest) {
       };
     });
 
-    const noSpeech = body.noSpeech === true;
-    // Live TTS is skipped for silent action turns (noSpeech, also suppresses
-    // text) AND for non-automatic speech modes (text still streams; audio is
-    // either never produced or synthesized on demand). See plan §4b.
-    const suppressAutoTts =
-      !!live || noSpeech || (body.speechMode ? body.speechMode !== "automatic" : false);
     const useStreamingWs =
       !suppressAutoTts &&
       (ttsEntry?.providerId === "cartesia" || ttsEntry?.providerId === "sarvam");
@@ -684,6 +683,9 @@ export async function POST(request: NextRequest) {
               call: resolveMultimodalTurnCall(streamCallBase),
               actions: enabledActions, candidates: candidates?.map(candidate => candidate.text),
               silent: noSpeech, signal: abortSignal,
+              onTranscriptPreview(text) {
+                enqueue({ type: "user_transcript_preview", id: latestMessageId, text });
+              },
               async onTranscript(text, invocationId) {
                 await insertChatMessage(supabase, {
                   id: latestMessageId, submission_id: submissionId ?? null, assignment_id: assignmentId,
@@ -761,13 +763,13 @@ export async function POST(request: NextRequest) {
               for await (const partial of result.partialObjectStream) {
                 if (aborted) break attemptLoop;
 
-                // Track the growing userTranscript value across partials.
-                // We do NOT emit yet — we wait until speech starts (see below),
-                // which guarantees userTranscript is fully output in the JSON.
+                // Preview the growing transcript in the student bubble. The final
+                // event below also confirms the persisted row for the audio upload.
                 if (transcriptResolution && !userTranscriptEmitted) {
                   const ut = (partial as { userTranscript?: string }).userTranscript;
                   if (typeof ut === "string" && ut.length > lastPartialUserTranscript.length) {
                     lastPartialUserTranscript = ut;
+                    if (directAudioAttached) enqueue({ type: "user_transcript_preview", id: latestMessageId, text: ut });
                   }
                 }
 

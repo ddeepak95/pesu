@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { SpeechTimeline } from "@/lib/multimodal/speechTimeline";
 import { OPENAI_TTS_SAMPLE_RATE } from "@/lib/konvo-voice/speech/config";
 
 const DEFAULT_SAMPLE_RATE = OPENAI_TTS_SAMPLE_RATE;
@@ -67,11 +68,18 @@ export function useStreamingSpeechPlayback() {
   const nextPlayableIndexRef = useRef(0);
   const nextScheduleTimeRef = useRef(0);
 
+  const timeline = useRef(new SpeechTimeline());
+
   const sampleRateRef = useRef(DEFAULT_SAMPLE_RATE);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const playbackStartFiredRef = useRef(false);
+
+  const getSpeechPosition = useCallback(() => {
+    const ctx = audioContextRef.current;
+    return ctx?.state === "running" ? timeline.current.position(ctx.currentTime) : null;
+  }, []);
 
   const [playbackAnalyser, setPlaybackAnalyser] = useState<AnalyserNode | null>(
     null,
@@ -126,6 +134,7 @@ export function useStreamingSpeechPlayback() {
     segmentsRef.current.clear();
     nextPlayableIndexRef.current = 0;
     nextScheduleTimeRef.current = 0;
+    timeline.current = new SpeechTimeline();
     playbackStartFiredRef.current = false;
     queueRef.current = Promise.resolve();
     stopActiveSources();
@@ -175,6 +184,7 @@ export function useStreamingSpeechPlayback() {
         nextScheduleTimeRef.current,
       );
       source.start(startAt);
+      timeline.current.append(startAt, buffer.duration);
       nextScheduleTimeRef.current = startAt + buffer.duration;
 
       if (!playbackStartFiredRef.current) {
@@ -250,6 +260,7 @@ export function useStreamingSpeechPlayback() {
 
       state.finalized = true;
       drainSegmentPcm(state, true);
+      timeline.current.complete = true;
       await waitForScheduleEnd();
       handlersRef.current.onSegmentEnd?.(index);
       segmentsRef.current.delete(index);
@@ -364,6 +375,7 @@ export function useStreamingSpeechPlayback() {
   }, [stopActiveSources]);
 
   return {
+    getSpeechPosition,
     beginTurn,
     reset,
     releasePlayback,

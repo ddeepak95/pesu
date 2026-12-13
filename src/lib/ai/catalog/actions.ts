@@ -387,6 +387,7 @@ export async function saveCatalogFunctionBindingAction(input: {
       bindingKey: input.bindingKey,
       providerId: binding.providerId,
       modelId: binding.modelId,
+      standardByDefault: binding.standardByDefault,
       reasoning: binding.reasoning ?? null,
       updatedBy: user.id,
     });
@@ -473,6 +474,7 @@ export async function setCatalogUsePlatformFunctionDefaultAction(input: {
           bindingKey: input.parentKey,
           providerId: binding.providerId,
           modelId: binding.modelId,
+          standardByDefault: binding.standardByDefault,
           reasoning: binding.reasoning ?? null,
           updatedBy: user.id,
         });

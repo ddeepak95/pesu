@@ -175,6 +175,10 @@ export function normalizeFunctionBinding(
     return { providerId, modelId };
   }
 
+  if (model.tasks.includes("realtime_dialogue") && binding.standardByDefault) {
+    return { providerId, modelId, standardByDefault: true };
+  }
+
   if (!modelHasReasoningConfig(modelId)) {
     return { providerId, modelId };
   }

@@ -2,6 +2,8 @@
 import type { ChatbotImageMapping } from "@/types/chatbot";
 
 import React from "react";
+import { SpokenReplyText, type SpeechClock } from "./SpokenReplyText";
+import { AudioWaveform } from "./AudioWaveform";
 import MarkdownContent from "@/components/Shared/MarkdownContent";
 import { ChevronDown, ChevronRight, Loader2, Pause, Play } from "lucide-react";
 import {
@@ -46,6 +48,7 @@ export interface ChatDisplayMessage {
 }
 
 interface ContentBoxProps {
+  tutorSpeech?: { messageId: string | null; analyser: AnalyserNode | null; getPosition?: SpeechClock; replay?: HTMLAudioElement | null };
   content: ContentDisplay | null;
   messages?: ChatDisplayMessage[];
   expandedMessageIds?: Record<string, boolean>;
@@ -86,6 +89,7 @@ interface ContentBoxProps {
 }
 
 export function ContentBox({
+  tutorSpeech,
   content,
   messages,
   expandedMessageIds,
@@ -296,6 +300,10 @@ export function ContentBox({
                   <MessageBubble
                     key={m.id}
                     message={m}
+                    alwaysShowTranscript={Boolean(tutorSpeech)}
+                    speechClock={tutorSpeech?.messageId === m.id ? tutorSpeech.getPosition : undefined}
+                    replay={playingMessageId === m.id ? tutorSpeech?.replay : null}
+                    speakingAnalyser={tutorSpeech?.messageId === m.id ? tutorSpeech.analyser : null}
                     isNew={newMessageIdsSet.has(m.id)}
                     expanded={Boolean(expandedMessageIds?.[m.id])}
                     onToggleExpanded={() => onToggleExpanded?.(m.id)}
@@ -381,6 +389,10 @@ const STATIC_WAVE_HEIGHTS = [
 ];
 
 interface MessageBubbleProps {
+  replay?: HTMLAudioElement | null;
+  speechClock?: SpeechClock;
+  alwaysShowTranscript: boolean;
+  speakingAnalyser: AnalyserNode | null;
   message: ChatDisplayMessage;
   isNew: boolean;
   expanded: boolean;
@@ -401,6 +413,10 @@ interface MessageBubbleProps {
 
 function MessageBubble({
   message: m,
+  alwaysShowTranscript,
+  speakingAnalyser,
+  replay,
+  speechClock,
   isNew,
   expanded,
   onToggleExpanded,
@@ -417,16 +433,12 @@ function MessageBubble({
   speechMode = "automatic",
   ttsConfig,
 }: MessageBubbleProps) {
+  const [onDemandAudio, setOnDemandAudio] = React.useState<HTMLAudioElement | null>(null);
   const sources =
     m.sources?.filter((source) => /^https?:\/\//i.test(source.url)) ?? [];
   const isStudent = m.role === "student";
   const isStreaming = m.role === "assistant" && Boolean(m.streaming);
-  // Show message text directly (no collapsed waveform placeholder, no "View
-  // message" toggle) when there's no audio to represent as a waveform. For the
-  // student that's only when they *typed* (a spoken turn always has audio,
-  // regardless of the tutor's output mode). For the tutor it's any non-automatic
-  // output mode (on_demand/none produce no auto-played audio).
-  const textOutput = isStudent ? Boolean(m.typed) : speechMode !== "automatic";
+  const textOutput = alwaysShowTranscript || (isStudent ? Boolean(m.typed) : speechMode !== "automatic");
   // on_demand: assistant replies get a tap-to-hear button that synthesizes from
   // the message text (the live turn produced no audio).
   const showOnDemandPlay =
@@ -451,8 +463,14 @@ function MessageBubble({
         }`}
       >
         <div className="mb-2 flex items-center justify-between">
-          <div className="text-sm font-semibold text-foreground">
-            {isStudent ? studentLabel : assistantLabel}
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-foreground">{isStudent ? studentLabel : assistantLabel}</span>
+            {!isStudent && speakingAnalyser && (
+              <span className="w-12" role="img" aria-label="Tutor speaking">
+                <AudioWaveform analyser={speakingAnalyser} active barCount={10} height={20} />
+              </span>
+            )}
+            {!isStudent && alwaysShowTranscript && (isPlaying || onDemandAudio) && !speakingAnalyser && <ReplayWave />}
           </div>
           <div className="flex items-center gap-1">
             {!isStreaming && audioAvailable ? (
@@ -471,7 +489,7 @@ function MessageBubble({
                 )}
               </Button>
             ) : showOnDemandPlay ? (
-              <OnDemandSpeechButton config={ttsConfig} content={m.content} />
+              <OnDemandSpeechButton config={ttsConfig} content={m.content} onAudioChange={alwaysShowTranscript ? setOnDemandAudio : undefined} />
             ) : null}
             {!readOnly && !textOutput && (
               <Button
@@ -522,6 +540,8 @@ function MessageBubble({
                   renderStandaloneImages={m.role === "assistant"}
                   className="whitespace-normal [overflow-wrap:anywhere] [&_pre]:whitespace-pre [&_pre]:[overflow-wrap:normal] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_li>p]:my-1 [&_li>ul]:mt-1 [&_li>ol]:mt-1 [&_img]:my-3 [&_img]:block [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-md [&_img]:bg-white [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-2 [&_hr]:border-border"
                 />
+              ) : alwaysShowTranscript && !isStudent && (replay || onDemandAudio || speechClock) ? (
+                <SpokenReplyText text={m.content} media={replay ?? onDemandAudio} clock={speechClock} />
               ) : (
                 <div className="whitespace-pre-wrap">{m.content}</div>
               )}
@@ -609,15 +629,32 @@ function MessageBubble({
   );
 }
 
+function ReplayWave() {
+  return (
+    <span role="img" aria-label="Playing tutor audio" className="inline-flex h-5 items-center gap-0.5">
+      {[6, 12, 8, 16, 10].map((height, index) => (
+        <span key={height} className="w-0.5 rounded-full bg-current motion-safe:animate-pulse"
+          style={{ height, animationDelay: `${index * -180}ms` }} />
+      ))}
+    </span>
+  );
+}
+
 // Mounted only for on-demand speech. Text-only chats never initialize speech hooks.
 function OnDemandSpeechButton({
   config,
   content,
+  onAudioChange,
 }: {
+  onAudioChange?: (audio: HTMLAudioElement | null) => void;
   config?: TtsConfig;
   content: string;
 }) {
   const tts = useOnDemandTts(config);
+  React.useEffect(() => {
+    onAudioChange?.(tts.audio);
+    return () => onAudioChange?.(null);
+  }, [tts.audio, onAudioChange]);
   return (
     <Button
       type="button"

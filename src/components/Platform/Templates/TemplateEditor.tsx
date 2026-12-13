@@ -909,6 +909,19 @@ export function TemplateEditor({
         <InteractionSettingDialog
           open={showInteractionSettingDialog}
           onOpenChange={setShowInteractionSettingDialog}
+          realtimeConversation={def.defaults.multimodal.interactionConfig.realtimeConversation ?? false}
+          realtimeTextEnabled={def.defaults.multimodal.interactionConfig.realtimeTextEnabled ?? true}
+          onRealtimeTextChange={(realtimeTextEnabled) => patchDef({
+            defaults: { ...def.defaults, multimodal: { ...def.defaults.multimodal,
+              interactionConfig: { ...def.defaults.multimodal.interactionConfig, realtimeTextEnabled },
+            } },
+          })}
+          realtimeAvailable
+          onRealtimeChange={(realtimeConversation) => patchDef({
+            defaults: { ...def.defaults, multimodal: { ...def.defaults.multimodal,
+              interactionConfig: { ...def.defaults.multimodal.interactionConfig, realtimeConversation },
+            } },
+          })}
           inputModes={def.defaults.multimodal.interactionConfig.input.modes}
           onInputModesChange={(modes) =>
             patchDef({
@@ -945,26 +958,7 @@ export function TemplateEditor({
               },
             })
           }
-          audioDelivery={def.defaults.multimodal.interactionConfig.input.audioDelivery}
-          onAudioDeliveryChange={(audioDelivery) =>
-            patchDef({
-              defaults: {
-                ...def.defaults,
-                multimodal: {
-                  ...def.defaults.multimodal,
-                  interactionConfig: {
-                    ...def.defaults.multimodal.interactionConfig,
-                    input: {
-                      ...def.defaults.multimodal.interactionConfig.input,
-                      audioDelivery,
-                    },
-                  },
-                },
-              },
-            })
-          }
           audioInputAvailable
-          audioInputSupported
           disabled={readOnly}
         />
 

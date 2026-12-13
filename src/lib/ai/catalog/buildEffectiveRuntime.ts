@@ -36,6 +36,7 @@ function bindingRowsToFunctions(
     functions[row.binding_key] = normalizeFunctionBinding({
       providerId: row.provider_id,
       modelId: row.model_id,
+      standardByDefault: row.standard_by_default,
       reasoning: row.reasoning_json ?? undefined,
     });
   }

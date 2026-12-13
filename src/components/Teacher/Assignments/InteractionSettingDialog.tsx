@@ -12,20 +12,24 @@ import {
   type SpeechMode,
 } from "@/components/Teacher/Assignments/MultimodalAudioInputEditor";
 
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { InfoTooltip } from "@/components/ui/info-tooltip";
+
 interface InteractionSettingDialogProps {
+  realtimeConversation: boolean;
+  realtimeTextEnabled: boolean;
+  onRealtimeTextChange: (enabled: boolean) => void;
+  realtimeAvailable: boolean;
+  onRealtimeChange: (enabled: boolean) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   inputModes: InputMode[];
   onInputModesChange: (modes: InputMode[]) => void;
   speechMode: SpeechMode;
   onSpeechModeChange: (mode: SpeechMode) => void;
-  audioDelivery: "transcribe" | "direct";
-  onAudioDeliveryChange: (audioDelivery: "transcribe" | "direct") => void;
   /** Whether learner audio input is usable at all (gates the "Voice" method). */
   audioInputAvailable?: boolean;
-  /** Whether direct audio input is usable (gates the direct-audio toggle). */
-  audioInputSupported?: boolean;
-  directAudioUnavailableReason?: string;
   disabled?: boolean;
   /** View mode: keep controls legible (not greyed) but reject edits. */
   readOnly?: boolean;
@@ -33,8 +37,7 @@ interface InteractionSettingDialogProps {
 
 /**
  * How the learner and tutor exchange input/output in this multimodal activity:
- * which input methods (text/voice) the learner may use, whether the tutor
- * speaks, and (for voice) whether audio goes straight to the model. Shared by
+ * which input methods the learner may use and whether the tutor speaks. Shared by
  * the assignment form (bound to that assignment's saved config) and the
  * activity-type template editor (bound to the template's default) —
  * intentionally shape-agnostic (primitive props, not BotPromptConfig) so both
@@ -43,15 +46,12 @@ interface InteractionSettingDialogProps {
 export function InteractionSettingDialog({
   open,
   onOpenChange,
+  realtimeConversation, realtimeAvailable, onRealtimeChange, realtimeTextEnabled, onRealtimeTextChange,
   inputModes,
   onInputModesChange,
   speechMode,
   onSpeechModeChange,
-  audioDelivery,
-  onAudioDeliveryChange,
   audioInputAvailable,
-  audioInputSupported,
-  directAudioUnavailableReason,
   disabled,
   readOnly,
 }: InteractionSettingDialogProps) {
@@ -61,18 +61,25 @@ export function InteractionSettingDialog({
         <DialogHeader>
           <DialogTitle>Multimodal Setting</DialogTitle>
         </DialogHeader>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <Label htmlFor="realtime-conversation">Realtime conversation</Label>
+            <InfoTooltip text="Learners start the microphone once and can interrupt the tutor by speaking." />
+          </div>
+          <Switch id="realtime-conversation" checked={realtimeConversation}
+            disabled={disabled || readOnly || (!realtimeAvailable && !realtimeConversation)}
+            onCheckedChange={onRealtimeChange} />
+        </div>
+        {!realtimeAvailable && <p className="text-sm text-muted-foreground">Configure a Live model in AI settings to use realtime conversation.</p>}
         <MultimodalAudioInputEditor
-          inputModes={inputModes}
-          onInputModesChange={onInputModesChange}
-          speechMode={speechMode}
+          inputModes={realtimeConversation ? (realtimeTextEnabled ? ["text", "audio"] : ["audio"]) : inputModes}
+          onInputModesChange={realtimeConversation ? modes => onRealtimeTextChange(modes.includes("text")) : onInputModesChange}
+          speechMode={realtimeConversation ? "automatic" : speechMode}
           onSpeechModeChange={onSpeechModeChange}
-          audioDelivery={audioDelivery}
-          onAudioDeliveryChange={onAudioDeliveryChange}
-          audioInputAvailable={audioInputAvailable}
-          audioInputSupported={audioInputSupported}
-          directAudioUnavailableReason={directAudioUnavailableReason}
+          audioInputAvailable={realtimeConversation || audioInputAvailable}
           disabled={disabled}
           readOnly={readOnly}
+          realtimeConversation={realtimeConversation}
         />
       </DialogContent>
     </Dialog>

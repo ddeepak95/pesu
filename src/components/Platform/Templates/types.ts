@@ -62,6 +62,8 @@ export interface TemplateDefinition {
       languageSupportEnabled: boolean;
       availableActions: ActionKind[];
       interactionConfig: {
+        realtimeConversation?: boolean;
+        realtimeTextEnabled?: boolean;
         input: {
           modes: ("text" | "audio")[];
           audioDelivery: "transcribe" | "direct";

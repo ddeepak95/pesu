@@ -66,6 +66,8 @@ function toMockDefinition(def: ActivityTypeDefinition): TemplateDefinition {
           def.defaults?.multimodal?.languageSupportEnabled ?? false,
         availableActions: def.defaults?.multimodal?.availableActions ?? [],
         interactionConfig: {
+          realtimeConversation: def.defaults?.multimodal?.interactionConfig?.realtimeConversation ?? false,
+          realtimeTextEnabled: def.defaults?.multimodal?.interactionConfig?.realtimeTextEnabled ?? true,
           input: {
             modes: [
               ...(def.defaults?.multimodal?.interactionConfig?.input?.modes ?? [
@@ -124,6 +126,8 @@ export function cloneSeedDefinition(kind: string = "learning"): TemplateDefiniti
         ...definition.defaults.multimodal,
         availableActions: [...definition.defaults.multimodal.availableActions],
         interactionConfig: {
+          realtimeConversation: definition.defaults.multimodal.interactionConfig.realtimeConversation ?? false,
+          realtimeTextEnabled: definition.defaults.multimodal.interactionConfig.realtimeTextEnabled ?? true,
           input: {
             ...definition.defaults.multimodal.interactionConfig.input,
             modes: [

@@ -43,7 +43,6 @@ const settings = z.strictObject({
     supportEnabled: z.boolean().optional(),
     supportLocked: z.boolean().optional(),
     inputModes: z.array(z.enum(["text","audio"])).min(1).optional(),
-    audioDelivery: z.enum(["direct","transcribe"]).optional(),
     speechMode: z.enum(["automatic","on_demand","none"]).optional(),
   }).nullable(),
 }).partial();

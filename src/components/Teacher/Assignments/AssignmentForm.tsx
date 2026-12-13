@@ -72,7 +72,7 @@ import {
 import { DOCUMENT_GUIDED_TEMPLATE_ID } from "@/lib/activityTypes/templates";
 import type { ActivityTypeDefaults } from "@/lib/activityTypes/types";
 import { useAvailableTemplatesForClass } from "@/hooks/swr";
-import { useAudioInputSupport } from "@/hooks/swr/useAudioInputSupport";
+import { useAudioInputSupport, useMultimodalSupportedLocales } from "@/hooks/swr/useAudioInputSupport";
 import {
   normalizeFeedbackFocusAreas,
   type FeedbackFocusArea,
@@ -161,10 +161,12 @@ function withActivityTypeMultimodalDefaults(
       const hasModes = ic?.input?.modes !== undefined;
       const hasAudioDelivery = ic?.input?.audioDelivery !== undefined;
       const hasSpeechMode = ic?.output?.speechMode !== undefined;
-      if (!hasModes && !hasAudioDelivery && !hasSpeechMode) return {};
+      if (ic?.realtimeConversation === undefined && ic?.realtimeTextEnabled === undefined && !hasModes && !hasAudioDelivery && !hasSpeechMode) return {};
       return {
         multimodal_interaction: {
           ...config.multimodal_interaction,
+          realtimeConversation: ic?.realtimeConversation ?? false,
+          realtimeTextEnabled: ic?.realtimeTextEnabled ?? true,
           ...(hasModes || hasAudioDelivery
             ? {
                 input: {
@@ -378,7 +380,7 @@ export default function AssignmentForm({
     useState<TemplateDefinition | null>(initialActivityDefinition);
   const activityLabels = activityDefinition?.labels ?? getActivityTypeLabels(activityType);
   // In create mode, honor the activity type's preselected interaction type
-  // (e.g. Learning → multimodal) instead of the generic "voice" fallback; edit
+  // (e.g. Learning â†’ multimodal) instead of the generic "voice" fallback; edit
   // mode always uses the saved value.
   const [assessmentMode, setAssessmentMode] = useState<AssessmentMode>(
     mode === "create"
@@ -448,7 +450,7 @@ export default function AssignmentForm({
     useState(false);
 
   // In create mode, seed multimodal bot configs from the class language defaults
-  // (support enabled/default/lock). No-op in edit mode — the saved assignment
+  // (support enabled/default/lock). No-op in edit mode â€” the saved assignment
   // config is authoritative there.
   const applyClassLang = useCallback(
     (
@@ -491,36 +493,6 @@ export default function AssignmentForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentAssessmentMode]);
 
-  // Locales the class's STT + TTS models both support — restricts the teacher's
-  // support-language picker to capable languages. Undefined while unresolved.
-  const [supportedLocales, setSupportedLocales] = useState<
-    string[] | undefined
-  >(undefined);
-  useEffect(() => {
-    if (currentAssessmentMode !== "multimodal" || !classDbId) {
-      setSupportedLocales(undefined);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(
-          `/api/multimodal/supported-locales?classDbId=${encodeURIComponent(
-            classDbId,
-          )}`,
-        );
-        if (!res.ok) return;
-        const data = (await res.json()) as { supportedLocales?: string[] };
-        if (!cancelled) setSupportedLocales(data.supportedLocales ?? []);
-      } catch {
-        // Leave undefined → fall back to the full locale list.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentAssessmentMode, classDbId]);
-
   // Used by the multimodal controls and by Magic Create when revising tutor settings.
   const audioInputSupportQuery = useAudioInputSupport(
     currentAssessmentMode === "multimodal" || mode !== "view" ? classDbId : null,
@@ -541,7 +513,7 @@ export default function AssignmentForm({
     ],
   );
   // In create mode, seed the type's own system prompt/conversation start plus
-  // its multimodal preselection (e.g. Learning → MCQ + display_content, language
+  // its multimodal preselection (e.g. Learning â†’ MCQ + display_content, language
   // support) instead of the generic voice-mode fallback; edit mode always uses
   // the saved value.
   const [botPromptConfig, setBotPromptConfig] = useState<BotPromptConfig>(
@@ -564,6 +536,10 @@ export default function AssignmentForm({
       );
     },
   );
+  const realtimeConversation = botPromptConfig.multimodal_interaction?.realtimeConversation === true;
+  const { data: supportedLocales } = useMultimodalSupportedLocales(
+    currentAssessmentMode === "multimodal" ? classDbId : null, realtimeConversation,
+  );
   const [studentInstructions, setStudentInstructions] = useState(
     initialStudentInstructions,
   );
@@ -573,7 +549,7 @@ export default function AssignmentForm({
   );
   const [useStarDisplay, setUseStarDisplay] = useState(
     // In create mode, honor the activity type's display default (e.g. speaking
-    // practice → stars on); edit mode always uses the saved value.
+    // practice â†’ stars on); edit mode always uses the saved value.
     mode === "create"
       ? (getActivityTypeDefinition(initialActivityType).defaults?.display
           ?.useStarDisplay ?? initialUseStarDisplay)
@@ -613,7 +589,7 @@ export default function AssignmentForm({
       tabSwitchMaxLeaves: initialTabSwitchMaxLeaves,
     });
   // In create mode, honor the activity type's file-submission default (e.g.
-  // code review → required); edit mode always uses the saved value.
+  // code review â†’ required); edit mode always uses the saved value.
   const [fileSubmissionEnabled, setFileSubmissionEnabled] = useState(
     mode === "create"
       ? (getActivityTypeDefinition(initialActivityType).defaults?.fileSubmission
@@ -859,12 +835,12 @@ export default function AssignmentForm({
   // Create mode: the initial prompt/eval/label/display/file state above is
   // seeded synchronously from the compiled registry (so the form isn't blank
   // while the class's template palette is still loading). Once that palette
-  // resolves, re-seed from the DB row for whatever's currently selected — the
+  // resolves, re-seed from the DB row for whatever's currently selected â€” the
   // initial default, or a pre-load pick made via the built-in-kind fallback
-  // picker — so a super admin's DB-only edit to a system template is honored
+  // picker â€” so a super admin's DB-only edit to a system template is honored
   // even when the teacher never touches the Activity Type control. No-op once
   // `activityDefinition` is set (an explicit template pick already captured
-  // the DB row directly, synchronously — this only fills the gap before that).
+  // the DB row directly, synchronously â€” this only fills the gap before that).
   useEffect(() => {
     if (mode !== "create") return;
     if (!activityTemplateId || activityDefinition) return;
@@ -916,10 +892,10 @@ export default function AssignmentForm({
     setEvaluationPrompt(buildDefaultEvaluationPrompt(newType));
     setFeedbackFocus(getDefaultFeedbackFocusAreas(newType));
 
-    // Apply the type's display-setting defaults (e.g. speaking practice → stars).
+    // Apply the type's display-setting defaults (e.g. speaking practice â†’ stars).
     setUseStarDisplay(def.defaults?.display?.useStarDisplay ?? false);
 
-    // Apply the type's file-submission default (e.g. code review → required).
+    // Apply the type's file-submission default (e.g. code review â†’ required).
     setFileSubmissionEnabled(def.defaults?.fileSubmission?.required ?? false);
     if (def.defaults?.fileSubmission?.required && fileAllowedTypes.length === 0) {
       setFileAllowedTypes([...DEFAULT_FILE_SUBMISSION_ALLOWED_TYPES]);
@@ -1085,8 +1061,6 @@ export default function AssignmentForm({
     const tutor = s.tutor;
     if (tutor?.inputModes?.includes("audio") && !audioInputSupportQuery.data?.audioInputAvailable)
       throw new Error("Voice input is unavailable for this class.");
-    if (tutor?.audioDelivery === "direct" && (!audioInputSupportQuery.data?.audioInputSupported || nextTemplateId === DOCUMENT_GUIDED_TEMPLATE_ID))
-      throw new Error("Direct audio input is unavailable for this activity.");
     if (tutor?.supportLanguage && (!isKnownLocale(tutor.supportLanguage) || (supportedLocales?.length && !supportedLocales.includes(tutor.supportLanguage))))
       throw new Error("The requested support language is unavailable.");
     if (s.responderFields?.some(f => f.type === "select" && !f.options?.length))
@@ -1114,8 +1088,7 @@ export default function AssignmentForm({
         },
         multimodal_interaction: {
           ...interaction,
-          input: { ...interaction?.input, modes: tutor.inputModes ?? interaction?.input?.modes,
-            audioDelivery: tutor.audioDelivery ?? interaction?.input?.audioDelivery },
+          input: { ...interaction?.input, modes: tutor.inputModes ?? interaction?.input?.modes },
           output: { ...interaction?.output, speechMode: tutor.speechMode ?? interaction?.output?.speechMode },
         },
       };
@@ -1153,6 +1126,10 @@ export default function AssignmentForm({
     setError(null);
 
     const validationError = validate();
+    if (!draft && currentAssessmentMode === "multimodal" && realtimeConversation && audioInputSupportQuery.data?.realtimeAvailable === false) {
+      setError("Configure a Live model for this class or turn off realtime conversation before publishing.");
+      return;
+    }
     if (!draft && activityTemplateId === DOCUMENT_GUIDED_TEMPLATE_ID && documentIds.length === 0) {
       setError("Attach at least one ready class document before publishing this activity.");
       return;
@@ -1204,7 +1181,7 @@ export default function AssignmentForm({
     setError(null);
     setLoading(true);
     try {
-      // Create → draft; edit → keep current status (the page ignores isDraft for
+      // Create â†’ draft; edit â†’ keep current status (the page ignores isDraft for
       // status on preview saves, but pass the faithful value regardless).
       const saved = await onSaveForPreview(
         buildSubmitData(mode === "create" ? true : initialIsDraft),
@@ -1321,7 +1298,7 @@ export default function AssignmentForm({
                       href={`/teacher/classes/${classId}/settings`}
                       className="font-medium text-foreground underline underline-offset-2"
                     >
-                      Enable some in Class settings → Activity Types
+                      Enable some in Class settings â†’ Activity Types
                     </Link>
                     .
                   </div>
@@ -1567,7 +1544,7 @@ export default function AssignmentForm({
         )}
       </form>
 
-      {/* Preview overlay — renders the student experience over the builder. */}
+      {/* Preview overlay â€” renders the student experience over the builder. */}
       {previewOpen && previewAssignment && user && (
         <AssignmentPreviewResponse
           assignment={previewAssignment}
@@ -1587,6 +1564,17 @@ export default function AssignmentForm({
       <InteractionSettingDialog
         open={interactionSettingDialogOpen}
         onOpenChange={setInteractionSettingDialogOpen}
+        realtimeConversation={botPromptConfig.multimodal_interaction?.realtimeConversation ?? false}
+        realtimeTextEnabled={botPromptConfig.multimodal_interaction?.realtimeTextEnabled ?? true}
+        onRealtimeTextChange={(realtimeTextEnabled) => setBotPromptConfig({
+          ...botPromptConfig,
+          multimodal_interaction: { ...botPromptConfig.multimodal_interaction, realtimeTextEnabled },
+        })}
+        realtimeAvailable={audioInputSupportQuery.data?.realtimeAvailable === true}
+        onRealtimeChange={(realtimeConversation) => setBotPromptConfig({
+          ...botPromptConfig,
+          multimodal_interaction: { ...botPromptConfig.multimodal_interaction, realtimeConversation },
+        })}
         inputModes={botPromptConfig.multimodal_interaction?.input?.modes ?? ["audio"]}
         onInputModesChange={(modes) =>
           setBotPromptConfig({
@@ -1615,22 +1603,7 @@ export default function AssignmentForm({
             },
           })
         }
-        audioDelivery={botPromptConfig.multimodal_interaction?.input?.audioDelivery ?? "transcribe"}
-        onAudioDeliveryChange={(audioDelivery) =>
-          setBotPromptConfig({
-            ...botPromptConfig,
-            multimodal_interaction: {
-              ...botPromptConfig.multimodal_interaction,
-              input: {
-                ...botPromptConfig.multimodal_interaction?.input,
-                audioDelivery,
-              },
-            },
-          })
-        }
         audioInputAvailable={audioInputSupportQuery.data?.audioInputAvailable}
-        audioInputSupported={activityTemplateId === DOCUMENT_GUIDED_TEMPLATE_ID ? false : audioInputSupportQuery.data?.audioInputSupported}
-        directAudioUnavailableReason={activityTemplateId === DOCUMENT_GUIDED_TEMPLATE_ID ? "Document-guided activities need a transcript to find relevant passages before the tutor replies." : undefined}
         disabled={loading}
         readOnly={readOnly}
       />

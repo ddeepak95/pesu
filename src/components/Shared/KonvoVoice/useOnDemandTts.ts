@@ -131,5 +131,5 @@ export function useOnDemandTts(ttsConfig?: TtsConfig) {
     [ttsConfig, stop],
   );
 
-  return { isPlaying, error, play, stop };
+  return { isPlaying, error, play, stop, audio: isPlaying ? audioRef.current : null };
 }

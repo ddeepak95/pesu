@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { getStorageBucket } from "@/lib/firebase-admin";
+import { saveRecordingAudio } from "@/lib/multimodal/saveRecordingAudio";
 import { ensureAttemptSession } from "@/lib/submissions/attemptSessions";
 
 type DbRole = "student" | "assistant";
@@ -58,18 +58,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (submissionId.startsWith("tp-")) return NextResponse.json({ ok: true });
-    const bucket = getStorageBucket();
     const bytes = Buffer.from(await audio.arrayBuffer());
     const safeSubmissionId = submissionId.replaceAll("/", "_").replaceAll("\\", "_");
     const storagePath = `voice-recordings/${safeSubmissionId}/${questionOrder}/${attemptNumber}/${storageRole}-${utteranceOrdinal}.wav`;
-    const file = bucket.file(storagePath);
-    await file.save(bytes, {
-      contentType: audio.type || "audio/wav",
-      resumable: false,
-      metadata: { cacheControl: "private, max-age=0" },
-    });
-    await file.makePublic();
-    const audioFileUrl = file.publicUrl();
+    const audioFileUrl = await saveRecordingAudio(storagePath, bytes, audio.type || "audio/wav");
 
     const utteranceId = `${submissionId}:${questionOrder}:${attemptNumber}:${storageRole}:${utteranceOrdinal}`;
     const supabase = await createServerSupabaseClient();

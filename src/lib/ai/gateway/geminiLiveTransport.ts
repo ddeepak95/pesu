@@ -9,7 +9,7 @@ import type { ResolvedMultimodalTurnCall } from "./turnStream";
 
 import { GEMINI_LIVE_MODEL } from "@/lib/multimodal/conversationMode";
 
-const endpoint =
+export const geminiLiveEndpoint =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
 interface LiveUsage {
@@ -27,6 +27,7 @@ interface LiveEvent {
   usageMetadata?: LiveUsage;
   serverContent?: {
     inputTranscription?: { text?: string; finished?: boolean };
+    interimInputTranscription?: { text?: string };
     outputTranscription?: { text?: string };
     modelTurn?: { parts?: { inlineData?: { data: string } }[] };
     turnComplete?: boolean;
@@ -40,26 +41,7 @@ interface LiveEvent {
   };
 }
 
-export async function runGeminiLiveTurn(
-  input: {
-    apiKey: string;
-    call: Pick<ResolvedMultimodalTurnCall, "system" | "messages">;
-    actions: ActionKind[];
-    candidates?: string[];
-    silent: boolean;
-    signal: AbortSignal;
-    onTranscript?: (text: string) => Promise<void>;
-    onText: (text: string) => void;
-    onAudio: (pcm: Buffer) => void;
-  },
-  connect = (key: string) =>
-    new WebSocket(endpoint, {
-      headers: { "x-goog-api-key": key },
-      handshakeTimeout: 12000,
-    }),
-) {
-  const history = input.call.messages.slice(0, -1);
-  const latest = input.call.messages.at(-1)!.content;
+export function liveToolDeclarations(actions: ActionKind[]) {
   const declarations: Record<string, unknown>[] = [
     {
       name: "end_conversation",
@@ -68,7 +50,7 @@ export async function runGeminiLiveTurn(
   ];
   for (const schema of actionInputSchema.options) {
     const kind = schema.shape.kind.value;
-    if (!input.actions.includes(kind)) continue;
+    if (!actions.includes(kind)) continue;
     const parameters = z.toJSONSchema(
       z.object(
         Object.fromEntries(
@@ -84,6 +66,31 @@ export async function runGeminiLiveTurn(
       parametersJsonSchema: parameters,
     });
   }
+  return declarations;
+}
+
+export async function runGeminiLiveTurn(
+  input: {
+    apiKey: string;
+    call: Pick<ResolvedMultimodalTurnCall, "system" | "messages">;
+    actions: ActionKind[];
+    candidates?: string[];
+    silent: boolean;
+    signal: AbortSignal;
+    onTranscript?: (text: string) => Promise<void>;
+    onTranscriptPreview?: (text: string) => void;
+    onText: (text: string) => void;
+    onAudio: (pcm: Buffer) => void;
+  },
+  connect = (key: string) =>
+    new WebSocket(geminiLiveEndpoint, {
+      headers: { "x-goog-api-key": key },
+      handshakeTimeout: 12000,
+    }),
+) {
+  const history = input.call.messages.slice(0, -1);
+  const latest = input.call.messages.at(-1)!.content;
+  const declarations = liveToolDeclarations(input.actions);
   if (input.candidates?.length) {
     declarations.push({
       name: "select_transcript",
@@ -224,6 +231,10 @@ export async function runGeminiLiveTurn(
           if (event.usageMetadata) usage = event.usageMetadata;
           const content = event.serverContent;
           transcript += content?.inputTranscription?.text ?? "";
+          if (!transcriptSaved && !input.candidates?.length &&
+              (content?.inputTranscription?.text || content?.interimInputTranscription?.text)) {
+            input.onTranscriptPreview?.(transcript + (content.interimInputTranscription?.text ?? ""));
+          }
           if (content?.inputTranscription?.finished) await finishTranscript();
           else if (!transcriptReady && transcript.trim()) releaseOutput();
           if (content?.outputTranscription?.text) {

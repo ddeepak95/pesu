@@ -39,6 +39,8 @@ export interface MultimodalActionsConfig {
  * language support). See dev-docs/multimodal-interaction-config-plan.md.
  */
 export interface MultimodalInteractionConfig {
+  realtimeConversation?: boolean;
+  realtimeTextEnabled?: boolean;
   input?: {
     /** Learner-facing input methods. Only "audio" is implemented today. */
     modes?: ("text" | "audio")[];

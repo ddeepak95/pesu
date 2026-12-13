@@ -40,7 +40,7 @@ export async function upsertSubmissionQuestion(
 }
 
 export interface CurrentAttempt {
-  conversation_mode?: "gemini-4-live" | "standard" | null;
+  conversation_mode?: "gemini-4-live" | "gemini-4-live-hands-free" | "standard" | null;
   id: string;
   submission_question_id: string;
   attempt_number: number;

@@ -4,7 +4,6 @@ import { Lock } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
   TooltipContent,
@@ -17,27 +16,19 @@ export type InputMode = "text" | "audio";
 export type SpeechMode = "automatic" | "on_demand" | "none";
 
 interface MultimodalInteractionEditorProps {
+  realtimeConversation?: boolean;
   /** Learner-facing input methods (at least one is always selected). */
   inputModes: InputMode[];
   onInputModesChange: (modes: InputMode[]) => void;
   /** When/whether the tutor's reply is spoken. */
   speechMode: SpeechMode;
   onSpeechModeChange: (mode: SpeechMode) => void;
-  audioDelivery: "transcribe" | "direct";
-  onAudioDeliveryChange: (audioDelivery: "transcribe" | "direct") => void;
   /**
    * Whether learner audio input is usable at all (STT available OR the chat
    * model takes audio directly). `undefined` while the capability check loads —
    * treated as unavailable until it resolves. Gates the "Voice" input method.
    */
   audioInputAvailable?: boolean;
-  /**
-   * Whether direct audio input is currently usable. Pass `true` when there's no
-   * capability check to gate on (e.g. a template default). `undefined` while a
-   * check is still loading. Gates the "Send audio directly" toggle.
-   */
-  audioInputSupported?: boolean;
-  directAudioUnavailableReason?: string;
   /** Controls are greyed out and non-interactive (e.g. while loading). */
   disabled?: boolean;
   /**
@@ -67,15 +58,12 @@ const SPEECH_MODE_OPTIONS: { value: SpeechMode; label: string; hint: string }[] 
   ];
 
 export function MultimodalAudioInputEditor({
+  realtimeConversation = false,
   inputModes,
   onInputModesChange,
   speechMode,
   onSpeechModeChange,
-  audioDelivery,
-  onAudioDeliveryChange,
   audioInputAvailable,
-  audioInputSupported,
-  directAudioUnavailableReason,
   disabled,
   readOnly,
 }: MultimodalInteractionEditorProps) {
@@ -97,7 +85,7 @@ export function MultimodalAudioInputEditor({
   const audioIsOnlySelected = audioSelected && !textSelected;
 
   const setMode = (mode: InputMode, on: boolean) => {
-    if (locked) return;
+    if (locked || (realtimeConversation && mode === "audio")) return;
     const next = new Set(inputModes);
     if (on) next.add(mode);
     else next.delete(mode);
@@ -109,8 +97,6 @@ export function MultimodalAudioInputEditor({
     );
   };
 
-  const directEnabled = audioDelivery === "direct";
-  const directCapabilityUnavailable = audioInputSupported !== true;
 
   return (
     <div className="space-y-6">
@@ -136,6 +122,7 @@ export function MultimodalAudioInputEditor({
                 checked={audioSelected}
                 disabled={
                   disabled ||
+                  realtimeConversation ||
                   (!readOnly && (audioUnavailable || audioIsOnlySelected))
                 }
                 onCheckedChange={(on) => setMode("audio", on === true)}
@@ -187,7 +174,7 @@ export function MultimodalAudioInputEditor({
                 onChange={() => {
                   if (!locked) onSpeechModeChange(opt.value);
                 }}
-                disabled={disabled}
+                disabled={disabled || realtimeConversation}
                 className={cn(
                   "mt-0.5 h-4 w-4 accent-primary disabled:cursor-not-allowed",
                   locked ? "cursor-default" : "cursor-pointer",
@@ -206,52 +193,6 @@ export function MultimodalAudioInputEditor({
         </div>
       </div>
 
-      {/* Direct audio delivery — only meaningful when voice input is on */}
-      {audioSelected ? (
-        <div className="space-y-2 border-t pt-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="direct-audio-input-toggle" className="text-sm">
-                Send audio directly to the model
-              </Label>
-              <InfoTooltip text="Skips transcription and lets the tutor model hear the learner's actual voice, instead of reading a transcript. Voice-recognition quality may vary by language." />
-            </div>
-            {directCapabilityUnavailable && !readOnly ? (
-              <TooltipProvider delayDuration={200}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="flex items-center gap-2">
-                      <Lock
-                        className="h-3.5 w-3.5 text-muted-foreground"
-                        aria-label="Unavailable"
-                      />
-                      <Switch
-                        id="direct-audio-input-toggle"
-                        checked={directEnabled}
-                        disabled
-                      />
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side="left">
-                    {directAudioUnavailableReason || (audioInputSupported === undefined
-                      ? "Checking whether this class's AI model supports direct audio input…"
-                      : "This class's configured AI model doesn't support direct audio input. Contact your administrator to enable it.")}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            ) : (
-              <Switch
-                id="direct-audio-input-toggle"
-                checked={directEnabled}
-                onCheckedChange={(on) => {
-                  if (!locked) onAudioDeliveryChange(on ? "direct" : "transcribe");
-                }}
-                disabled={disabled}
-              />
-            )}
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

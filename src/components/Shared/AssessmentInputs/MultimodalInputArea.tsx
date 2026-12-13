@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { RealtimeConversation } from "./RealtimeConversation";
 import { Loader2, Play } from "lucide-react";
 import type { TransliterationResult } from "@/lib/ai/schemas/transliteration";
 import { useInterpolatedPrompts } from "@/hooks/useInterpolatedPrompts";
@@ -19,7 +20,7 @@ import {
   pcmToWavArrayBuffer,
 } from "@/lib/konvo-voice/speech/audioBufferToWav";
 import { ContentBox } from "@/components/Shared/KonvoVoice/ContentBox";
-import { BotStatusPanel } from "@/components/Shared/KonvoVoice/BotStatusPanel";
+import { usesTextTutor } from "@/lib/multimodal/conversationMode";
 import { UserInputPanel } from "@/components/Shared/KonvoVoice/UserInputPanel";
 import { APP_ASSESSMENT_SHELL_CLASS } from "@/components/Shared/KonvoVoice/layoutConstants";
 import { getKonvoUiConfig } from "@/components/Shared/KonvoVoice/uiState";
@@ -118,6 +119,7 @@ type MultimodalTurnEvent =
       retryAfterMs?: number;
     }
   | { type: "user_transcript"; text: string }
+  | { type: "user_transcript_preview"; id: string; text: string }
   | { type: "user_transcript_empty" }
   | { type: "retrying"; attempt: number }
   | { type: "done" }
@@ -227,6 +229,7 @@ type MultimodalAttempt = {
   id: string;
   number: number;
   live: boolean;
+  realtimeConversation: boolean;
   documentGuided: boolean;
 };
 
@@ -298,9 +301,6 @@ export function MultimodalInputArea({
   const [micRequestPending, setMicRequestPending] = React.useState(false);
   const sessionChunkIndexRef = React.useRef(0);
   const [textDraft, setTextDraft] = React.useState("");
-  // True while the learner is focused on / holding a text draft — expands the
-  // user panel over the bot panel even while the tutor is still speaking.
-  const [textComposing, setTextComposing] = React.useState(false);
   // Learner input (text + mic) stays disabled until the tutor's first message
   // has started (spoken, or its text has begun streaming).
   const [hasBotStarted, setHasBotStarted] = React.useState(false);
@@ -411,7 +411,7 @@ export function MultimodalInputArea({
     committed: false,
   });
   const sessionStartedAtRef = React.useRef<string | null>(null);
-  const botUserCardsRef = React.useRef<HTMLDivElement>(null);
+  const inputPanelRef = React.useRef<HTMLDivElement>(null);
   const playbackResetRef = React.useRef(playback.reset);
 
   playbackResetRef.current = playback.reset;
@@ -532,11 +532,13 @@ export function MultimodalInputArea({
       setAttemptBlocked(false);
       const data = (await res.json()) as {
         conversationMode: string;
+        realtimeConversation: boolean;
         documentGuided: boolean;
         attemptId: string;
         attemptNumber: number;
       };
-      const resolved = { id: data.attemptId, number: data.attemptNumber, live: data.conversationMode === "gemini-4-live", documentGuided: data.documentGuided };
+      if (data.realtimeConversation) sessionStartedAtRef.current = new Date().toISOString();
+      const resolved = { id: data.attemptId, number: data.attemptNumber, realtimeConversation: data.realtimeConversation, live: data.conversationMode === "gemini-4-live", documentGuided: data.documentGuided };
       setAttempt(resolved);
       return resolved;
     } catch (startError) {
@@ -630,9 +632,15 @@ export function MultimodalInputArea({
       formData.append("questionId", question.id);
       formData.append("attemptNumber", String(attempt?.number ?? nextAttemptNumber));
       if (attempt?.id) formData.append("attemptId", attempt.id);
-      const chunkIndex = ++sessionChunkIndexRef.current;
+      const firstChunk = sessionChunkIndexRef.current === 0;
+      // A fresh hands-free session can share the same attempt after a reload.
+      // Keep its audio after the previous session in the persisted chunk list.
+      const chunkIndex = attempt?.realtimeConversation
+        ? Math.max(Date.now(), sessionChunkIndexRef.current + 1)
+        : sessionChunkIndexRef.current + 1;
+      sessionChunkIndexRef.current = chunkIndex;
       formData.append("chunkIndex", String(chunkIndex));
-      if (chunkIndex === 1 && sessionStartedAtRef.current) {
+      if (firstChunk && sessionStartedAtRef.current) {
         formData.append("recordingStartedAt", sessionStartedAtRef.current);
       }
       formData.append(
@@ -702,15 +710,19 @@ export function MultimodalInputArea({
             },
           ),
         );
-        void flushSessionChunk(input.audioBlob).catch((error) => {
+        const composite = flushSessionChunk(input.audioBlob).catch((error) => {
           console.error("Failed to persist session chunk", error);
         });
         const res = await fetch("/api/multimodal/audio/utterance", {
           method: "POST",
           body: formData,
         });
-        const data = (await res.json().catch(() => ({}))) as { audioFileUrl?: string };
+        const data = (await res.json().catch(() => ({}))) as { audioFileUrl?: string; error?: string; details?: string };
 
+        if (attempt?.realtimeConversation) {
+          await composite;
+          if (!res.ok) throw new Error(`Realtime audio upload failed (HTTP ${res.status}): ${data.details || data.error || res.statusText}`);
+        }
         return { audioFileUrl: data.audioFileUrl ?? "" };
       } catch (utteranceError) {
         console.error("Failed to persist utterance audio", utteranceError);
@@ -750,6 +762,7 @@ export function MultimodalInputArea({
   // Live streaming bubble: the assistant message is appended as soon as text
   // starts arriving and updated in place as more streams in. `commit` then just
   // finalizes it (clears the streaming flag).
+  const speechMessageIdRef = React.useRef<string | null>(null);
   const liveAssistantMessageIdRef = React.useRef<string | null>(null);
 
   const upsertLiveAssistantMessage = React.useCallback(
@@ -928,6 +941,7 @@ export function MultimodalInputArea({
       // It doubles as the live streaming bubble id.
       const assistantMessageId = crypto.randomUUID();
       liveAssistantMessageIdRef.current = assistantMessageId;
+      speechMessageIdRef.current = assistantMessageId;
 
       // Persist whatever bot audio has been collected so far and mark the bubble
       // replayable. Runs on normal completion AND on the interrupt/abort path so a
@@ -1156,6 +1170,9 @@ export function MultimodalInputArea({
               messagesRef.current = next;
               return next;
             });
+          } else if (event.type === "user_transcript_preview") {
+            setMessages(prev => prev.map(m => m.id === event.id && m.status === "transcribing"
+              ? { ...m, content: event.text } : m));
           } else if (event.type === "user_transcript") {
             // The LLM resolved the canonical transcript — either its pick
             // between two dual-STT readings, or (direct-audio mode) its own
@@ -1461,6 +1478,10 @@ export function MultimodalInputArea({
       );
       return;
     }
+    if (resolvedAttempt.realtimeConversation) {
+      setIsStarting(false);
+      return;
+    }
     sessionStartedAtRef.current = new Date().toISOString();
     setExpandedMessageIds({});
     setHasBotStarted(false);
@@ -1485,7 +1506,7 @@ export function MultimodalInputArea({
     }
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        botUserCardsRef.current?.scrollIntoView({
+        inputPanelRef.current?.scrollIntoView({
           behavior: "smooth",
           block: "center",
         });
@@ -2156,6 +2177,26 @@ export function MultimodalInputArea({
     ],
   );
 
+  if (attempt?.realtimeConversation) {
+    return <RealtimeConversation
+      attemptId={attempt.id} sessionId={sessionId} submissionId={submissionId} language={language}
+      supportLanguage={supportEnabled ? supportLanguage : undefined} fileSubmissionsContent={fileSubmissionsContent}
+      textEnabled={botPromptConfig?.multimodal_interaction?.realtimeTextEnabled ?? true}
+      allowCopyPaste={allowCopyPaste}
+      isEvaluating={Boolean(isEvaluating)}
+      disabled={Boolean(maxAttemptsReached || isEvaluating)} onMicPending={onVoiceMicPermissionRequestPendingChange}
+      onActive={onLanguageDisabledChange} onNavigationDisabled={onNavigationDisabledChange}
+      onRecording={(role, id, blob, content, interrupted) => {
+        const assistant = role === "assistant";
+        const ordinal = assistant ? botOrdinalRef : userOrdinalRef;
+        ordinal.current = Math.max(Date.now(), ordinal.current + 1);
+        return persistUtteranceAudio({ dbRole: role, storageRole: assistant ? "bot" : "user",
+          ordinal: ordinal.current,
+          audioBlob: blob, content, interrupted, chatMessageId: id });
+      }}
+      onEvaluate={turns => onSubmitForEvaluation(formatFullConversationTranscript(turns), sessionId)}
+    />;
+  }
   return (
     <div className="relative space-y-4">
       {!hasStarted ? (
@@ -2186,7 +2227,7 @@ export function MultimodalInputArea({
             type="button"
             className="gap-2"
             onClick={handleStart}
-            disabled={isStarting || attemptBlocked}
+            disabled={isStarting || attemptBlocked || !attempt}
           >
             <Play className="h-4 w-4" />
             {isStarting ? "Starting..." : "Start Activity"}
@@ -2232,6 +2273,8 @@ export function MultimodalInputArea({
           ) : null}
 
           <ContentBox
+            tutorSpeech={{ messageId: isSpeaking ? speechMessageIdRef.current : null, analyser: playback.playbackAnalyser, getPosition: playback.getSpeechPosition, replay: replayAudioRef.current }}
+            pendingReply={isThinking && !isSpeaking && !isReconnecting && !messages.some(m => m.streaming)}
             content={null}
             messages={messages}
             expandedMessageIds={expandedMessageIds}
@@ -2252,7 +2295,7 @@ export function MultimodalInputArea({
             onReplayAudio={handleReplayAudio}
             playingMessageId={playingMessageId}
             nativeTutorAudio={attempt?.live}
-            ttsConfig={attempt?.live && !speechModels?.ttsConfigured ? undefined : {
+            ttsConfig={(attempt?.live || usesTextTutor(botPromptConfig?.multimodal_interaction)) && !speechModels?.ttsConfigured ? undefined : {
               ttsModelId:
                 speechModels?.ttsModelId ?? DEFAULT_KONVO_SESSION_CONFIG.ttsModelId,
               assignmentId,
@@ -2264,31 +2307,8 @@ export function MultimodalInputArea({
             retryDisabled={isAssistantTurnActive}
             retryAttemptCount={turnRetryCount}
           />
-          <div
-            ref={botUserCardsRef}
-            className="flex flex-col md:flex-row gap-4 shrink-0 min-h-[150px]"
-          >
-            <div
-              className={cn(
-                "min-w-0 transition-[flex] duration-300 ease-out",
-                ui.botExpanded && !textComposing ? "flex-[2]" : "flex-1",
-              )}
-            >
-              <BotStatusPanel
-                uiState={ui.uiState}
-                focused={ui.botExpanded && !textComposing}
-                showBotWave={ui.showBotWave}
-                botWaveMode={ui.botWaveMode}
-                playbackAnalyser={playback.playbackAnalyser}
-                statusLabelOverride={isReconnecting ? "Reconnecting…" : undefined}
-              />
-            </div>
-            <div
-              className={cn(
-                "min-w-0 transition-[flex] duration-300 ease-out",
-                ui.userExpanded || textComposing ? "flex-[2]" : "flex-1",
-              )}
-            >
+          {isReconnecting && <p role="status" className="text-sm text-muted-foreground">Reconnecting...</p>}
+          <div ref={inputPanelRef} className="w-full shrink-0">
               <UserInputPanel
                 ui={ui}
                 canSend={recorder.isRecording && !isTranscribing}
@@ -2302,13 +2322,11 @@ export function MultimodalInputArea({
                 onTextSubmit={() => void handleTextSubmit()}
                 canSubmitText={canSubmitText}
                 inputsDisabled={!hasBotStarted || awaitingLiveTranscript}
-                expanded={ui.userExpanded || textComposing}
-                onComposingChange={setTextComposing}
+                expanded
                 allowCopyPaste={allowCopyPaste}
                 submissionId={submissionId}
                 micAccessory={null}
               />
-            </div>
           </div>
 
           <div className="mt-2 flex justify-center">

@@ -113,6 +113,7 @@ export type SavedModelReasoningConfig =
     };
 
 export interface FunctionBindingState {
+  standardByDefault?: boolean;
   providerId: ProviderId;
   modelId: string;
   reasoning?: SavedModelReasoningConfig;

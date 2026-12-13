@@ -20,6 +20,7 @@ export interface AiFunctionBindingRow {
   binding_key: string;
   provider_id: ProviderId;
   model_id: string;
+  standard_by_default?: boolean;
   reasoning_json: SavedModelReasoningConfig | null;
   updated_by: string | null;
   updated_at: string;

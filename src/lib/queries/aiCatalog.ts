@@ -23,7 +23,7 @@ const PROVIDER_COLUMNS =
   "scope, scope_id, provider_id, use_platform_default, is_active, key_hint, updated_by, updated_at";
 
 const BINDING_COLUMNS =
-  "scope, scope_id, binding_key, provider_id, model_id, reasoning_json, updated_by, updated_at";
+  "scope, scope_id, binding_key, provider_id, model_id, standard_by_default, reasoning_json, updated_by, updated_at";
 
 /** Normalize UI scope id (e.g. "platform") to DB uuid. */
 export function normalizeCatalogScopeId(
@@ -123,6 +123,7 @@ function rowsToSettingsState(
     functions[row.binding_key] = normalizeFunctionBinding({
       providerId: row.provider_id,
       modelId: row.model_id,
+      standardByDefault: row.standard_by_default,
       reasoning: row.reasoning_json ?? undefined,
     });
   }
@@ -187,6 +188,7 @@ export async function upsertProviderActivation(
 }
 
 export interface UpsertFunctionBindingArgs {
+  standardByDefault?: boolean;
   scope: AiSettingsScope;
   scopeId: string;
   bindingKey: string;
@@ -208,6 +210,7 @@ export async function upsertFunctionBinding(
       binding_key: args.bindingKey,
       provider_id: args.providerId,
       model_id: args.modelId,
+      standard_by_default: args.standardByDefault ?? false,
       reasoning_json: args.reasoning ?? null,
       updated_by: args.updatedBy,
       updated_at: new Date().toISOString(),

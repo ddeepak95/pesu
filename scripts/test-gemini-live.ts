@@ -12,7 +12,19 @@ import { resolveClassEffectiveFunctionBinding } from "../src/lib/ai/catalog/help
 import {
   conversationMode,
   GEMINI_LIVE_MODEL,
+  usesTextTutor,
 } from "../src/lib/multimodal/conversationMode";
+
+test("text-only and tap-to-hear use the text tutor only for typed activities", () => {
+  for (const speechMode of ["none", "on_demand"] as const) {
+    const output = { speechMode };
+    assert.equal(usesTextTutor({ input: { modes: ["text"] }, output }), true);
+    assert.equal(usesTextTutor({ input: { modes: ["text", "audio"] }, output }), false);
+    assert.equal(usesTextTutor({ input: { modes: ["text"] }, output, realtimeConversation: true }), false);
+  }
+  assert.equal(usesTextTutor({ input: { modes: ["text"] }, output: { speechMode: "automatic" } }), false);
+  assert.equal(usesTextTutor(undefined), false);
+});
 
 test("conversation mode inherits across scopes and supports an explicit Standard override", () => {
   const platform = createDefaultLocalAiSettings("platform");
@@ -40,6 +52,15 @@ test("conversation mode inherits across scopes and supports an explicit Standard
   assert.equal(effective(), "standard");
   classroom.functions.realtime_dialogue = platform.functions.realtime_dialogue;
   assert.equal(effective(), GEMINI_LIVE_MODEL);
+});
+
+test("keeping a Live model configured does not switch the class default", () => {
+  const platform = createDefaultLocalAiSettings("platform");
+  platform.functions.realtime_dialogue = { providerId: "google", modelId: GEMINI_LIVE_MODEL, standardByDefault: true };
+  const effective = resolveClassEffectiveFunctionBinding(createDefaultLocalAiSettings("class"),
+    createDefaultLocalAiSettings("institution"), platform, "realtime_dialogue");
+  assert.equal(effective?.modelId, GEMINI_LIVE_MODEL);
+  assert.equal(conversationMode(effective), "standard");
 });
 
 test("native tutor instructions request speech instead of a structured response", () => {
@@ -104,6 +125,7 @@ for (const scenario of ["normal", "silence", "disconnect"] as const) {
         received.push("end");
         if (scenario === "disconnect") return socket.close();
         if (scenario === "normal") {
+          send({ serverContent: { interimInputTranscription: { text: "Hel" } } });
           send({
             serverContent: {
               inputTranscription: { text: "Hello", finished: true },
@@ -142,6 +164,9 @@ for (const scenario of ["normal", "silence", "disconnect"] as const) {
             },
           ],
         },
+        onTranscriptPreview(text) {
+          emitted.push("preview:" + text);
+        },
         async onTranscript(text) {
           emitted.push(text);
         },
@@ -160,7 +185,7 @@ for (const scenario of ["normal", "silence", "disconnect"] as const) {
     assert.deepEqual(received, ["history", "start", "audio", "end"]);
     assert.deepEqual(
       emitted,
-      scenario === "normal" ? ["Hello", "Hi", "audio"] : [],
+      scenario === "normal" ? ["preview:Hel", "preview:Hello", "Hello", "Hi", "audio"] : [],
     );
   });
 }

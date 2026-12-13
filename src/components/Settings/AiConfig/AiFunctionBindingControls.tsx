@@ -90,10 +90,16 @@ export default function AiFunctionBindingControls({
   };
 
   if (parentFnKey === "realtime_dialogue") {
-    const isLive = Boolean(selectedModel && selectedModel !== "standard");
+    const configured = Boolean(selectedModel && selectedModel !== "standard");
+    const isLive = configured && !binding?.standardByDefault;
     const selectLiveModel = (modelId: string) => {
+      if (!isLive && modelId === "standard") {
+        setConfigureOpen(false);
+        commitBinding({ providerId: "google", modelId: "standard" });
+        return;
+      }
       const model = eligible.find((option) => option.id === modelId);
-      if (model) commitBinding({ providerId: model.providerId, modelId: model.id });
+      if (model) commitBinding({ providerId: model.providerId, modelId: model.id, standardByDefault: !isLive });
     };
     return (
       <div className="grid gap-3 sm:grid-cols-2">
@@ -103,10 +109,11 @@ export default function AiFunctionBindingControls({
             value={isLive ? "live" : "standard"}
             disabled={!canEdit}
             onValueChange={(mode) => {
+              setConfigureOpen(false);
               if (mode === "standard") {
-                commitBinding({ providerId: "google", modelId: "standard" });
+                commitBinding({ providerId: "google", modelId: selectedModel || "standard", standardByDefault: true });
               } else if (eligible[0]) {
-                selectLiveModel(eligible[0].id);
+                commitBinding({ providerId: eligible[0].providerId, modelId: eligible.find(m => m.id === selectedModel)?.id ?? eligible[0].id });
               }
             }}
           >
@@ -117,13 +124,18 @@ export default function AiFunctionBindingControls({
             </SelectContent>
           </Select>
         </div>
-        {isLive && (
+        {!isLive && !configureOpen && (
+          <Button variant="outline" type="button" className="self-end" disabled={!canEdit || (!configured && !eligible.length)}
+            onClick={() => setConfigureOpen(true)}>Configure Live model</Button>
+        )}
+        {(isLive || configureOpen) && (
           <div className="space-y-2">
             <Label htmlFor={`${controlId}-model`}>Model</Label>
-            <Select value={selectedModel} onValueChange={selectLiveModel} disabled={!canEdit || !eligible.length}>
-              <SelectTrigger id={`${controlId}-model`}><SelectValue /></SelectTrigger>
+            <Select value={configured ? selectedModel : ""} onValueChange={selectLiveModel} disabled={!canEdit || (!eligible.length && isLive)}>
+              <SelectTrigger id={`${controlId}-model`}><SelectValue placeholder="Select Live model" /></SelectTrigger>
               <SelectContent>
-                {!eligible.some((model) => model.id === selectedModel) && (
+                {!isLive && <SelectItem value="standard">No Live model</SelectItem>}
+                {configured && !eligible.some((model) => model.id === selectedModel) && (
                   <SelectItem value={selectedModel} disabled>
                     {getModelEntry(selectedModel)?.label ?? selectedModel} (unavailable)
                   </SelectItem>

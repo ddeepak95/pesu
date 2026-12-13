@@ -10,6 +10,7 @@ import {
 import { getModelEntry, modelSupportsTasks } from "@/lib/ai/catalog/helpers";
 
 export interface MultimodalInteractionSupport {
+  realtimeAvailable: boolean;
   /**
    * The class's bound text.chat_tutoring model can accept the learner's audio
    * inline (the `audio_input` ModelTask) — gates the "direct audio input"
@@ -71,6 +72,7 @@ export async function resolveInteractionSupportForClass(
   }
 
   return {
+    realtimeAvailable: runtime.functions.realtime_dialogue?.modelId === GEMINI_LIVE_MODEL && Boolean(runtime.providerApiKeys.google),
     audioInputSupported: audioInputSupported || live,
     sttSupported,
     audioInputAvailable: live || sttSupported || audioInputSupported,

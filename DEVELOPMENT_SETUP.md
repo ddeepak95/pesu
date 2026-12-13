@@ -220,6 +220,14 @@ activity attempts.
 
 
 
+## Running hands-free multimodal conversations
+
+Start the Next.js app and run `npm run realtime:relay` in a second terminal. The local relay listens on 127.0.0.1:3011. In AI settings, select a Live model. A Standard default can also keep a Live model configured for individual activities. In the assignment or template editor, open the settings beside **Interaction Type** and enable **Realtime conversation**.
+
+For hosting, run `scripts/realtime-relay.mjs` as a long-lived Node service with the `ws` dependency and `NODE_ENV=production`. Set the same random `REALTIME_RELAY_SECRET` on the app and relay. Configure `REALTIME_RELAY_INTERNAL_URL` on the Next.js server to reach the relay's `/host` WebSocket endpoint. Set `NEXT_PUBLIC_REALTIME_RELAY_URL` at build time to the public TLS WebSocket URL ending in `/audio`. The relay accepts `REALTIME_RELAY_PORT` and `REALTIME_RELAY_HOST` for its listener.
+
+Route both endpoints to the same relay instance because it holds short-lived connection tickets in memory. Serve the Next.js `/api/multimodal/realtime` route on a Node runtime that supports an unbuffered streaming response for the duration of a conversation. The relay forwards microphone frames to that route, which owns the authenticated Gemini connection and streams replies to the browser. Apply the catalog and attempt migration before releasing the updated app.
+
 ## Reviewing AI requests and responses locally
 
 Set `AI_INVOCATION_LOGGING_ENABLED=true` in `.env.local` and restart `npm run dev`.
