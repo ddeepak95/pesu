@@ -364,7 +364,7 @@ export default function AssignmentForm({
   const { user } = useAuth();
   const [authoringPending, setAuthoringPending] = useState(false);
   const [newTurns, setNewTurns] = useState<AuthoringTurn[]>([]);
-  const history = useActivityAuthoringHistory(initialIsDraft ? authoringAssignmentId : null, user?.id);
+  const history = useActivityAuthoringHistory(mode === "edit" ? authoringAssignmentId : null, user?.id);
   const savedTurns = history.data ?? [];
   const turns = [...savedTurns, ...newTurns.filter(t => !savedTurns.some(s => s.id === t.id))];
   const [title, setTitle] = useState(initialTitle);
@@ -539,10 +539,9 @@ export default function AssignmentForm({
     };
   }, [currentAssessmentMode, classDbId]);
 
-  // Whether the class's chat model supports direct audio input — gates the
-  // "direct audio input" toggle below. Only relevant in multimodal mode.
+  // Used by the multimodal controls and by Magic Create when revising tutor settings.
   const audioInputSupportQuery = useAudioInputSupport(
-    currentAssessmentMode === "multimodal" || mode === "create" || initialIsDraft ? classDbId : null,
+    currentAssessmentMode === "multimodal" || mode !== "view" ? classDbId : null,
   );
 
   const [maxAttempts, setMaxAttempts] = useState(initialMaxAttempts);
@@ -1131,8 +1130,11 @@ export default function AssignmentForm({
 
   function applyAuthoringChanges(changes: AuthoringChanges) {
     const next = applyQuestionChanges(questions, changes.questions);
-    const selected = availableTemplates.find(t => t.id === (changes.templateId ?? activityTemplateId));
-    if (!selected) throw new Error("Choose an available activity template and retry.");
+    const nextTemplateId = changes.templateId ?? activityTemplateId;
+    const selected = availableTemplates.find(t => t.id === nextTemplateId);
+    if (!selected && (mode !== "edit" || nextTemplateId !== activityTemplateId)) {
+      throw new Error("Choose an available activity template and retry.");
+    }
     const s = changes.settings ?? {};
     const files = s.fileAllowedTypes && orderFileSubmissionExtensions(s.fileAllowedTypes);
     if (files && files.length !== s.fileAllowedTypes?.length) throw new Error("Unsupported submission file type.");
@@ -1149,16 +1151,16 @@ export default function AssignmentForm({
     const tutor = s.tutor;
     if (tutor?.inputModes?.includes("audio") && !audioInputSupportQuery.data?.audioInputAvailable)
       throw new Error("Voice input is unavailable for this class.");
-    if (tutor?.audioDelivery === "direct" && (!audioInputSupportQuery.data?.audioInputSupported || selected.id === DOCUMENT_GUIDED_TEMPLATE_ID))
+    if (tutor?.audioDelivery === "direct" && (!audioInputSupportQuery.data?.audioInputSupported || nextTemplateId === DOCUMENT_GUIDED_TEMPLATE_ID))
       throw new Error("Direct audio input is unavailable for this activity.");
     if (tutor?.supportLanguage && (!isKnownLocale(tutor.supportLanguage) || (supportedLocales?.length && !supportedLocales.includes(tutor.supportLanguage))))
       throw new Error("The requested support language is unavailable.");
     if (s.responderFields?.some(f => f.type === "select" && !f.options?.length))
       throw new Error("Each multiple-choice responder field needs options.");
-    if (selected.id !== activityTemplateId) handleTemplateChange(selected.id);
+    if (selected && selected.id !== activityTemplateId) handleTemplateChange(selected.id);
     if (s.assessmentMode != null) {
       setAssessmentMode(s.assessmentMode);
-      if (selected.id !== activityTemplateId) {
+      if (selected && selected.id !== activityTemplateId) {
         const def = selected.definition;
         setBotPromptConfig(applyClassLang(withActivityTypeMultimodalDefaults({
           system_prompt: def.systemPrompt, conversation_start: def.conversationStart,
@@ -1311,8 +1313,8 @@ export default function AssignmentForm({
       ? { value: viewSection ?? "content", onValueChange: () => {} }
       : { defaultValue: "content" as const };
 
-  const magicCreate = classDbId && (mode === "create" || (mode === "edit" && initialIsDraft)) && (
-    <MagicCreate classId={classDbId} getForm={() => ({ ...buildSubmitData(true), authoringTurns: undefined, sharedContext, questions, audioCapabilities: audioInputSupportQuery.data, supportedLocales })}
+  const magicCreate = classDbId && mode !== "view" && (
+    <MagicCreate classId={classDbId} mode={mode} getForm={() => ({ ...buildSubmitData(mode === "create" || initialIsDraft), authoringTurns: undefined, sharedContext, questions, audioCapabilities: audioInputSupportQuery.data, supportedLocales })}
       pending={authoringPending} setPending={setAuthoringPending} turns={turns} disabled={loading || !templatesLoaded || (!!authoringAssignmentId && !history.data)}
       apply={applyAuthoringChanges} append={turn => setNewTurns(prev => [...prev, turn])} />
   );

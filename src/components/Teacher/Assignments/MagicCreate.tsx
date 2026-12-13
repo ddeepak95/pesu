@@ -12,6 +12,7 @@ import { authoringResponse, type AuthoringChanges, type AuthoringTurn } from "@/
 
 interface Props {
   classId: string;
+  mode: "create" | "edit";
   getForm: () => object;
   turns: AuthoringTurn[];
   disabled: boolean;
@@ -21,7 +22,8 @@ interface Props {
   append: (turn: AuthoringTurn) => void;
 }
 
-export function MagicCreate({ classId, getForm, turns, disabled, pending, setPending, apply, append }: Props) {
+export function MagicCreate({ classId, mode, getForm, turns, disabled, pending, setPending, apply, append }: Props) {
+  const isRevision = mode === "edit" || turns.length > 0;
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState("");
@@ -36,7 +38,7 @@ export function MagicCreate({ classId, getForm, turns, disabled, pending, setPen
     setPending(true);
     try {
       const response = await fetch("/api/activity-authoring", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ classId, prompt, form: JSON.parse(snapshot), history: turns.slice(-12) }) });
+        body: JSON.stringify({ classId, mode, prompt, form: JSON.parse(snapshot), history: turns.slice(-12) }) });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Generation failed. Please retry.");
       const result = authoringResponse.parse(json);
@@ -89,7 +91,7 @@ export function MagicCreate({ classId, getForm, turns, disabled, pending, setPen
           </div>
         )}
         <div className="space-y-2">
-          <Label htmlFor="authoring-prompt">{turns.length ? "What would you like to change?" : "Describe your activity"}</Label>
+          <Label htmlFor="authoring-prompt">{isRevision ? "What would you like to change?" : "Describe your activity"}</Label>
           <Textarea
             ref={promptRef}
             id="authoring-prompt"
@@ -110,7 +112,7 @@ export function MagicCreate({ classId, getForm, turns, disabled, pending, setPen
           </DialogClose>
           <Button type="button" disabled={pending || disabled || !prompt.trim()} onClick={generate}>
             {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {pending ? "Generating…" : turns.length ? "Send request" : "Generate activity"}
+            {pending ? "Generating…" : isRevision ? "Send request" : "Generate activity"}
           </Button>
         </DialogFooter>
       </DialogContent>
