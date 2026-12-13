@@ -42,11 +42,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useTemplateHistory } from "@/hooks/swr/useActivityTemplates";
+import { MagicAuthoring } from "@/components/Shared/MagicAuthoring";
+import { useAuth } from "@/contexts/AuthContext";
+import type { AuthoringTurn } from "@/lib/activityAuthoring";
+import { templateAuthoringForm, type TemplateForm } from "@/lib/templates/authoring";
+import { initialTrialExample, trialExampleSchema } from "@/lib/templates/trial";
+import { useTemplateAuthoringTurns } from "@/hooks/swr/useActivityTemplates";
 import { FeedbackFocusEditor } from "@/components/Teacher/Assignments/FeedbackFocusEditor";
 import { TemplateTrial } from "./TemplateTrial";
 import { InteractionSettingDialog } from "@/components/Teacher/Assignments/InteractionSettingDialog";
-import { fromEditorDefinition } from "@/components/Teacher/Templates/adapters";
+import { fromEditorDefinition, toEditorDefinition } from "@/components/Teacher/Templates/adapters";
 import { listImplementedActions } from "@/lib/multimodal/actions/registry";
 import type { ActionKind } from "@/lib/multimodal/actions/types";
 import {
@@ -63,40 +68,21 @@ import {
   type Visibility,
 } from "./types";
 import {
-  bareVarName,
   validateFields,
-  type ValidatableField,
   type ValidationIssue,
 } from "./validateTemplate";
 
-const PROMPT_VARS = [
-  "{{title}}",
-  "{{instructions}}",
-  "{{context_for_ai}}",
-  "{{language}}",
-  "{{support_language}}",
-  "{{question_prompt}}",
-  "{{rubric}}",
-  "{{expected_answer}}",
-  "{{file_submissions}}",
-];
-
-const GREETING_VARS = PROMPT_VARS;
-const EVAL_VARS = [...PROMPT_VARS, "{{answer_text}}"];
-const LANGUAGE_SUPPORT_VARS = ["{{language}}", "{{support_language}}"];
-
-// Bare (brace-stripped) equivalents of the vars lists above, for the
-// "{{#if variable}}" / "{{variable}}" validator, which checks against bare names.
-const PROMPT_VAR_NAMES = PROMPT_VARS.map(bareVarName);
-const GREETING_VAR_NAMES = PROMPT_VAR_NAMES;
-const EVAL_VAR_NAMES = EVAL_VARS.map(bareVarName);
-const LANGUAGE_SUPPORT_VAR_NAMES = LANGUAGE_SUPPORT_VARS.map(bareVarName);
-
+import { PROMPT_VARS, GREETING_VARS, EVAL_VARS, LANGUAGE_SUPPORT_VARS, buildValidatableFields } from "./templatePromptFields";
 const GENERATION_FIELDS: {
   key: keyof TemplateDefinition["generation"];
   label: string;
   hint: string;
 }[] = [
+  {
+    key: "guidance",
+    label: "Generation guidance",
+    hint: "Instructions for generating rubric criteria and expected answers.",
+  },
   {
     key: "rubricCoverage",
     label: "Rubric coverage",
@@ -219,80 +205,13 @@ function deriveAdvancedLabels(
   };
 }
 
-/** Every prompt-ish field, paired with its recognized variables, for the Validate button. */
-function buildValidatableFields(def: TemplateDefinition): ValidatableField[] {
-  return [
-    {
-      id: "systemPrompt",
-      label: "Conversation system prompt",
-      value: def.systemPrompt,
-      required: true,
-      knownVars: PROMPT_VAR_NAMES,
-    },
-    ...listImplementedActions().map((action) => ({
-      id: `actionGuidance.${action.kind}`,
-      label: `${action.label} guidance`,
-      value: def.actionGuidance[action.kind] ?? "",
-    })),
-    {
-      id: "languageSupportDirective",
-      label: "Language support directive",
-      value: def.languageSupportDirective,
-      knownVars: LANGUAGE_SUPPORT_VAR_NAMES,
-    },
-    {
-      id: "conversationStart.first_question",
-      label: "First-question greeting",
-      value: def.conversationStart.first_question,
-      knownVars: GREETING_VAR_NAMES,
-    },
-    {
-      id: "conversationStart.subsequent_questions",
-      label: "Subsequent-question greeting",
-      value: def.conversationStart.subsequent_questions,
-      knownVars: GREETING_VAR_NAMES,
-    },
-    {
-      id: "endConditionInstruction",
-      label: "Conversation end condition",
-      value: def.endConditionInstruction,
-      required: true,
-    },
-    {
-      id: "evaluationSystemPersona",
-      label: "Evaluator persona (system)",
-      value: def.evaluationSystemPersona,
-    },
-    {
-      id: "evaluationPrompt",
-      label: "Evaluation prompt (user)",
-      value: def.evaluationPrompt,
-      knownVars: EVAL_VAR_NAMES,
-    },
-    {
-      id: "generation.rubricCoverage",
-      label: "Rubric coverage",
-      value: def.generation.rubricCoverage,
-    },
-    {
-      id: "generation.expectedAnswerCoverage",
-      label: "Expected-answer coverage",
-      value: def.generation.expectedAnswerCoverage,
-    },
-    {
-      id: "generation.dynamicGenerationGuidance",
-      label: "Runtime question-generation guidance",
-      value: def.generation.dynamicGenerationGuidance,
-    },
-  ];
-}
-
 interface TemplateEditorProps {
+  institutionId?: string | null;
   sourceDefinition?: StoredDefinition;
   classDbId?: string | null;
   template: MockTemplate;
   isNew: boolean;
-  onSave?: (next: MockTemplate) => void;
+  onSave?: (next: MockTemplate, turns: AuthoringTurn[]) => void;
   onCancel?: () => void;
   /**
    * Renders the whole surface read-only: every control is uneditable and the
@@ -332,28 +251,10 @@ const DEFAULT_FOOTER_NOTE = (
   </span>
 );
 
-function VersionFields({ value }: { value: unknown }) {
-  if (value === null || value === undefined || value === "") return <span>None</span>;
-  if (Array.isArray(value)) {
-    if (!value.length) return <span>None</span>;
-    return <ul className="list-disc space-y-1 pl-5">{value.map((item, index) => (
-      <li key={index}><VersionFields value={item} /></li>
-    ))}</ul>;
-  }
-  if (typeof value === "object") {
-    return <dl className="space-y-2">{Object.entries(value).map(([key, item]) => (
-      <div key={key}>
-        <dt className="font-medium first-letter:uppercase">{key.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()}</dt>
-        <dd className="ml-3 whitespace-pre-wrap"><VersionFields value={item} /></dd>
-      </div>
-    ))}</dl>;
-  }
-  return <span>{typeof value === "boolean" ? (value ? "On" : "Off") : String(value)}</span>;
-}
-
 export function TemplateEditor({
   sourceDefinition,
   classDbId = null,
+  institutionId = null,
   template,
   isNew,
   onSave,
@@ -367,9 +268,12 @@ export function TemplateEditor({
   saveLabel,
   saving = false,
 }: TemplateEditorProps) {
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const history = useTemplateHistory(historyOpen && !isNew && !readOnly ? template.id : null);
   const [draft, setDraft] = useState<MockTemplate>(template);
+  const { user } = useAuth();
+  const savedTurns = useTemplateAuthoringTurns(!readOnly && !isNew ? template.id : null, user?.id ?? null);
+  const [newTurns, setNewTurns] = useState<AuthoringTurn[]>([]);
+  const [generating, setGenerating] = useState(false);
+  const [viewExample, setViewExample] = useState(sourceDefinition?.previewExample ?? initialTrialExample);
   // Tracks which advanced label fields the admin has manually overridden, so
   // editing a primary label re-derives only the ones still on auto.
   const [advancedTouched, setAdvancedTouched] = useState<
@@ -422,7 +326,11 @@ export function TemplateEditor({
       setShowErrorDialog(true);
       return;
     }
-    onSave?.(draft);
+    if (def.previewExample && !trialExampleSchema.safeParse(def.previewExample).success) {
+      showErrorToast("Open Preview Activity and complete the sample title, question, and scored rubric.");
+      return;
+    }
+    onSave?.(draft, newTurns);
   };
 
   const patchActionGuidance = (kind: ActionKind, value: string) =>
@@ -491,35 +399,6 @@ export function TemplateEditor({
               </p>
             </div>
           </>
-        )}
-
-
-        {!isNew && !readOnly && (
-          <SettingsCard>
-            <Accordion type="single" collapsible onValueChange={value => setHistoryOpen(value === "history")}>
-              <AccordionItem value="history">
-                <AccordionTrigger>Version history</AccordionTrigger>
-                <AccordionContent>
-                  {history.error && <p role="alert">Could not load version history.</p>}
-                  {history.data?.map((revision, index) => (
-                    <details key={revision.version} className="border-t py-2">
-                      <summary className="cursor-pointer text-sm font-medium">
-                        Version {revision.version}{index === 0 ? " (current)" : ""} ? {new Date(revision.version_started_at).toLocaleString()}
-                      </summary>
-                      <div className="space-y-2 py-3">
-                        <p className="font-medium">{revision.name}</p>
-                        {revision.description && <p>{revision.description}</p>}
-                        {revision.version_author && <p className="text-xs text-muted-foreground">Saved by {revision.version_author}</p>}
-                        <div className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-sm">
-                          <VersionFields value={revision.definition} />
-                        </div>
-                      </div>
-                    </details>
-                  ))}
-                </AccordionContent>
-              </AccordionItem>
-            </Accordion>
-          </SettingsCard>
         )}
 
         {/* Identity */}
@@ -1091,19 +970,42 @@ export function TemplateEditor({
 
         {/* Sticky footer */}
         <div className={`${readOnly ? "sticky" : "fixed inset-x-0"} bottom-0 z-10 border-t bg-background/95 backdrop-blur`}>
-          <div className="mx-auto flex max-w-5xl items-center justify-center px-2 py-3 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-4 sm:px-8">
-            <div className="hidden justify-self-start sm:block">{!readOnly && footerNote}</div>
+          <div className="mx-auto flex max-w-5xl items-center justify-center px-2 py-3 md:grid md:grid-cols-[1fr_auto_1fr] md:gap-4 md:px-8">
+            <div className="hidden justify-self-start md:block">{!readOnly && footerNote}</div>
             <div className="flex flex-wrap items-center justify-center gap-2 justify-self-center">
-              <TemplateTrial definition={trialDefinition} templateId={isNew ? null : template.id} classDbId={classDbId} readOnly={readOnly} />
+              {!readOnly && (
+                <MagicAuthoring<TemplateForm>
+                  subject="template" mode={isNew ? "create" : "edit"}
+                  turns={[...(savedTurns.data ?? []), ...newTurns.filter(turn => !savedTurns.data?.some(saved => saved.id === turn.id))]}
+                  disabled={saving || savedTurns.isLoading} pending={generating} setPending={setGenerating}
+                  getForm={() => ({ name: draft.name, description: draft.description, definition: trialDefinition })}
+                  generateChanges={async (form, prompt, history) => {
+                    const response = await fetch("/api/activity-templates/authoring", {
+                      method: "POST", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ templateId: isNew ? null : template.id, scope: template.ownerScope,
+                        classId: classDbId, institutionId, form, prompt, history }),
+                    });
+                    const result = await response.json();
+                    if (!response.ok) throw new Error(result.error || "Generation failed. Please retry.");
+                    return { summary: result.summary, changes: result.changes && templateAuthoringForm.parse(result.changes) };
+                  }}
+                  apply={next => patch({ name: next.name, description: next.description, definition: toEditorDefinition(next.definition) })}
+                  append={turn => setNewTurns(current => [...current, turn])}
+                />
+              )}
+              <TemplateTrial
+                example={readOnly ? viewExample : def.previewExample ?? initialTrialExample}
+                setExample={readOnly ? setViewExample : previewExample => patchDef({ previewExample })}
+                definition={trialDefinition} templateId={isNew ? null : template.id} classDbId={classDbId} readOnly={readOnly} />
               {!readOnly && <><Button
                 variant="outline"
                 onClick={() => onCancel?.()}
                 type="button"
-                disabled={saving}
+                disabled={saving || generating}
               >
                 Cancel
               </Button>
-              <Button onClick={handleSaveClick} type="button" disabled={saving}>
+              <Button onClick={handleSaveClick} type="button" disabled={saving || generating}>
                 {saving
                   ? "Saving…"
                   : saveLabel ?? (isNew ? "Create template" : "Save changes")}

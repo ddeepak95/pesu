@@ -24,6 +24,7 @@ import type { ActivityTemplateRow } from "@/lib/queries/activityTemplates";
 
 export function toEditorDefinition(real: RealDefinition): EditorDefinition {
   return {
+    ...(real.previewExample && { previewExample: real.previewExample }),
     systemPrompt: real.systemPrompt,
     conversationStart: { ...real.conversationStart },
     actionGuidance: Object.fromEntries(
@@ -87,6 +88,7 @@ export function fromEditorDefinition(
   original?: RealDefinition | null,
 ): RealDefinition {
   return {
+    ...(editor.previewExample && { previewExample: editor.previewExample }),
     systemPrompt: editor.systemPrompt,
     conversationStart: { ...editor.conversationStart },
     evaluationPrompt: editor.evaluationPrompt,

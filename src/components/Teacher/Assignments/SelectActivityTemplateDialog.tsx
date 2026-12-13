@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { TemplateCard } from "@/components/Teacher/Templates/TemplateCard";
 import { Input } from "@/components/ui/input";
 
 export interface TemplatePickerItem {
@@ -85,31 +86,21 @@ export default function SelectActivityTemplateDialog({
             </p>
           ) : (
             rows.map((item) => (
-              <div
+              <TemplateCard
                 key={item.id}
-                onClick={() => handleRowClick(item)}
-                className={`flex items-center justify-between gap-3 rounded-md border p-3 ${
-                  item.isCurrent
-                    ? "border-primary bg-primary/5"
-                    : "cursor-pointer hover:bg-muted/50"
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    {item.isCurrent && (
-                      <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
-                    )}
-                    <span className="truncate text-sm font-medium">
-                      {item.name}
+                templateId={item.id}
+                name={item.name}
+                description={item.description}
+                selected={item.isCurrent}
+                onOpen={item.isCurrent ? undefined : () => handleRowClick(item)}
+                badges={
+                  item.isCurrent && (
+                    <span className="inline-flex items-center gap-1 text-xs text-primary">
+                      <Check className="h-3.5 w-3.5" /> Current
                     </span>
-                  </div>
-                  {item.description && (
-                    <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                      {item.description}
-                    </p>
-                  )}
-                </div>
-              </div>
+                  )
+                }
+              />
             ))
           )}
         </div>

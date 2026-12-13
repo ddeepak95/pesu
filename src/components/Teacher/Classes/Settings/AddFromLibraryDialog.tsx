@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, ExternalLink, Plus, Search } from "lucide-react";
+import { Check, Copy, Plus, Search } from "lucide-react";
 
+import { TemplateCard, TemplateCardList } from "@/components/Teacher/Templates/TemplateCard";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -287,7 +288,7 @@ export default function AddFromLibraryDialog({
         </div>
 
         <TooltipProvider delayDuration={300}>
-          <div className="max-h-[55vh] space-y-2 overflow-y-auto">
+          <TemplateCardList classDbId={scope.kind === "class" ? scope.classId : null} className="max-h-[55vh] space-y-2 overflow-y-auto">
             {effectiveSource === "institution" && !isInstitutionMode && !institutionId ? (
               <p className="rounded-md border border-dashed bg-muted/30 px-4 py-8 text-center text-xs text-muted-foreground">
                 This class isn&apos;t part of an institution.
@@ -321,80 +322,60 @@ export default function AddFromLibraryDialog({
               rows.map((t) => {
                 const added = isAdded(t);
                 return (
-                  <div
+                  <TemplateCard
                     key={t.id}
-                    className="flex items-center justify-between gap-3 rounded-md border p-3"
+                    templateId={t.id}
+                    name={t.name}
+                    description={t.description}
                   >
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium">
-                        {t.name}
-                      </div>
-                      {t.description && (
-                        <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                          {t.description}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Button variant="ghost" size="sm" asChild>
-                        <a
-                          href={`/activity-templates/${t.id}/preview${scope.kind === "class" ? `?classDbId=${scope.classId}` : ""}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant={added ? "outline" : "secondary"}
+                          size="sm"
+                          disabled={busyId === t.id}
+                          onClick={() => toggleAdd(t)}
                         >
-                          <ExternalLink className="mr-1.5 h-3.5 w-3.5" />{" "}
-                          Preview
-                        </a>
-                      </Button>
+                          {added ? (
+                            <>
+                              <Check className="mr-1.5 h-3.5 w-3.5" /> Added
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="mr-1.5 h-3.5 w-3.5" /> Add
+                            </>
+                          )}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-[240px]">
+                        {isInstitutionMode
+                          ? "Makes it default-listed for every class in this institution. It stays owned by the platform and can't be edited here."
+                          : "Makes it selectable in this class. It stays owned by the source and can't be edited here."}
+                      </TooltipContent>
+                    </Tooltip>
+                    {scope.kind === "class" && (
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
-                            variant={added ? "outline" : "secondary"}
+                            variant="ghost"
                             size="sm"
                             disabled={busyId === t.id}
-                            onClick={() => toggleAdd(t)}
+                            onClick={() => clone(t)}
                           >
-                            {added ? (
-                              <>
-                                <Check className="mr-1.5 h-3.5 w-3.5" /> Added
-                              </>
-                            ) : (
-                              <>
-                                <Plus className="mr-1.5 h-3.5 w-3.5" /> Add
-                              </>
-                            )}
+                            <Copy className="mr-1.5 h-3.5 w-3.5" /> Clone
                           </Button>
                         </TooltipTrigger>
                         <TooltipContent className="max-w-[240px]">
-                          {isInstitutionMode
-                            ? "Makes it default-listed for every class in this institution. It stays owned by the platform and can't be edited here."
-                            : "Makes it selectable in this class. It stays owned by the source and can't be edited here."}
+                          Makes an editable copy owned by this class. Changes
+                          won&apos;t affect the original.
                         </TooltipContent>
                       </Tooltip>
-                      {scope.kind === "class" && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={busyId === t.id}
-                              onClick={() => clone(t)}
-                            >
-                              <Copy className="mr-1.5 h-3.5 w-3.5" /> Clone
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-[240px]">
-                            Makes an editable copy owned by this class.
-                            Changes won&apos;t affect the original.
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                    </div>
-                  </div>
+                    )}
+                  </TemplateCard>
                 );
               })
             )}
-          </div>
+          </TemplateCardList>
         </TooltipProvider>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,6 @@
 "use client";
 
+import type { AuthoringTurn } from "@/lib/activityAuthoring";
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 
@@ -50,7 +51,7 @@ export function UserTemplateEditor({
 
   const backHref = "/teacher/activity-templates";
 
-  async function handleSave(next: MockTemplate) {
+  async function handleSave(next: MockTemplate, authoringTurns: AuthoringTurn[]) {
     setSaving(true);
     try {
       const definition = fromEditorDefinition(next.definition, original);
@@ -61,12 +62,14 @@ export function UserTemplateEditor({
           description: next.description || null,
           visibility: next.visibility,
           definition,
+          authoringTurns,
         });
       } else {
         await updateTemplate(template!.id, {
           name: next.name,
           description: next.description || null,
           definition,
+          authoringTurns,
         });
         if (template!.visibility !== next.visibility) {
           await setTemplateVisibility(template!.id, next.visibility);
@@ -91,7 +94,7 @@ export function UserTemplateEditor({
       </button>
       <div>
         <h1 className="text-2xl font-semibold">
-          {isNew ? "New template" : `Edit · ${template!.name}`}
+          {isNew ? "New template" : "Edit Template"}
         </h1>
       </div>
     </div>

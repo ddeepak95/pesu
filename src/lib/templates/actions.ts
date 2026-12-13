@@ -2,6 +2,7 @@
 
 import "server-only";
 
+import type { AuthoringTurn } from "@/lib/activityAuthoring";
 import { revalidatePath } from "next/cache";
 
 import { verifySession, requireSuperAdmin, requireInstitutionAdminOrSuper } from "@/lib/dal";
@@ -47,6 +48,7 @@ export async function createTemplate(input: {
   description?: string | null;
   visibility?: "private" | "public";
   definition: unknown;
+  authoringTurns?: AuthoringTurn[];
 }): Promise<{ id: string }> {
   if (input.scope === "institution" && !input.institutionId) {
     throw new Error("An institution is required to create an institution-owned template.");
@@ -67,6 +69,7 @@ export async function createTemplate(input: {
     name,
     description: input.description ?? null,
     definition,
+    ...(input.authoringTurns?.length && { authoring_turns_input: input.authoringTurns }),
     visibility: input.visibility ?? "private",
     status: "active",
     created_by: user.id,
@@ -174,13 +177,14 @@ export async function cloneTemplate(input: {
 
 export async function updateTemplate(
   id: string,
-  patch: { name?: string; description?: string | null; definition?: unknown },
+  patch: { name?: string; description?: string | null; definition?: unknown; authoringTurns?: AuthoringTurn[] },
 ): Promise<void> {
   const { supabase } = await verifySession();
 
   const update: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };
+  if (patch.authoringTurns?.length) update.authoring_turns_input = patch.authoringTurns;
   if (patch.name !== undefined) {
     const name = patch.name.trim();
     if (!name) throw new Error("Template name is required.");
@@ -194,7 +198,9 @@ export async function updateTemplate(
   const { error } = await supabase
     .from("activity_templates")
     .update(update)
-    .eq("id", id);
+    .eq("id", id)
+    .select("id")
+    .single();
   if (error) throw error;
 
   revalidatePath(TEMPLATES_PATH);

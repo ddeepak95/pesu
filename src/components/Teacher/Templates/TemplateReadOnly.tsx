@@ -101,6 +101,7 @@ export function TemplateReadOnly({
 
   return (
     <TemplateEditor
+      key={template.id}
       classDbId={classDbId}
       sourceDefinition={template.definition}
       template={mock}

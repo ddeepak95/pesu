@@ -403,3 +403,10 @@ export async function listTemplateHistory(id: string): Promise<ActivityTemplateV
   if (error) throw error;
   return data ?? [];
 }
+
+export async function listTemplateAuthoringTurns(templateId: string, userId: string) {
+  const { data, error } = await createClient().from("template_authoring_turns")
+    .select("id:turn_id,prompt,reply").eq("template_id", templateId).eq("author_id", userId).order("sequence");
+  if (error) throw error;
+  return data;
+}

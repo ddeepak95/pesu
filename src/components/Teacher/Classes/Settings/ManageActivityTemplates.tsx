@@ -29,6 +29,7 @@ import {
   removeTemplateFromClass,
   setTemplateAvailability,
 } from "@/lib/templates/actions";
+import { TemplateCard, TemplateCardList } from "@/components/Teacher/Templates/TemplateCard";
 import { TemplateViewDialog } from "@/components/Teacher/Templates/TemplateViewDialog";
 
 import AddFromLibraryDialog from "./AddFromLibraryDialog";
@@ -148,55 +149,50 @@ export default function ManageActivityTemplates({
             <span className="font-medium">Create</span> to add one.
           </div>
         ) : (
-          <div className="space-y-3">
+          <TemplateCardList classDbId={classDbId}>
             {available.map((t) => {
               const isClass = t.owner_scope === "class";
               return (
-                <div
+                <TemplateCard
                   key={t.id}
-                  className="flex items-start justify-between gap-4 rounded-lg border bg-card p-4"
+                  templateId={t.id}
+                  name={t.name}
+                  description={t.description}
+                  onOpen={() => setViewTarget(t)}
+                  badges={
+                    <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      {SCOPE_LABEL[t.owner_scope]}
+                    </span>
+                  }
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="truncate font-medium">{t.name}</h3>
-                      <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                        {SCOPE_LABEL[t.owner_scope]}
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                      {t.description || "No description."}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setViewTarget(t)}
+                  >
+                    <Eye className="mr-1.5 h-3.5 w-3.5" /> View
+                  </Button>
+                  {isClass && (
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setViewTarget(t)}
+                      onClick={() => router.push(`${basePath}/${t.id}/edit`)}
                     >
-                      <Eye className="mr-1.5 h-3.5 w-3.5" /> View
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
                     </Button>
-                    {isClass && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => router.push(`${basePath}/${t.id}/edit`)}
-                      >
-                        <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busyId === t.id}
-                      onClick={() => handleRemove(t)}
-                    >
-                      <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove
-                    </Button>
-                  </div>
-                </div>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busyId === t.id}
+                    onClick={() => handleRemove(t)}
+                  >
+                    <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove
+                  </Button>
+                </TemplateCard>
               );
             })}
-          </div>
+          </TemplateCardList>
         )}
       </div>
 

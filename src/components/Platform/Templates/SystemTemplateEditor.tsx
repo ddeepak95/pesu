@@ -1,5 +1,6 @@
 "use client";
 
+import type { AuthoringTurn } from "@/lib/activityAuthoring";
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 
@@ -49,7 +50,7 @@ export function SystemTemplateEditor({
 
   const backHref = "/platform/activity-templates";
 
-  async function handleSave(next: MockTemplate) {
+  async function handleSave(next: MockTemplate, authoringTurns: AuthoringTurn[]) {
     setSaving(true);
     try {
       const definition = fromEditorDefinition(next.definition, original);
@@ -60,12 +61,14 @@ export function SystemTemplateEditor({
           description: next.description || null,
           visibility: next.visibility,
           definition,
+          authoringTurns,
         });
       } else {
         await updateTemplate(template!.id, {
           name: next.name,
           description: next.description || null,
           definition,
+          authoringTurns,
         });
         if (template!.visibility !== next.visibility) {
           await setTemplateVisibility(template!.id, next.visibility);

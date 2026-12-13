@@ -1,3 +1,4 @@
+import { trialExampleSchema } from "@/lib/templates/trial";
 /**
  * Activity-template shapes — Phase 1 of dev-docs/activity-templates-plan.md.
  *
@@ -54,7 +55,7 @@ export const SYSTEM_TEMPLATE_ID_TO_KIND: Record<string, ActivityTypeKind> =
     ]),
   );
 
-const actionKindSchema = z.enum([
+export const actionKindSchema = z.enum([
   "mcq",
   "image",
   "video",
@@ -129,6 +130,7 @@ const generationSchema = z.object({
  * from Phase 2 — optional here so Phase 1 seeds validate.
  */
 export const templateDefinitionSchema = z.object({
+  previewExample: trialExampleSchema.optional(),
   systemPrompt: z.string(),
   conversationStart: z.object({
     first_question: z.string(),

@@ -118,6 +118,7 @@ export function TemplateDetail({
 
   return (
     <TemplateEditor
+      key={template.id}
       sourceDefinition={template?.definition}
       template={mock}
       isNew={false}

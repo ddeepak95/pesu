@@ -1,5 +1,6 @@
 "use client";
 
+import type { AuthoringTurn } from "@/lib/activityAuthoring";
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 
@@ -55,7 +56,7 @@ export function InstitutionTemplateEditor({
     ? rowToMockTemplate(template)
     : blankInstitutionTemplate();
 
-  async function handleSave(next: MockTemplate) {
+  async function handleSave(next: MockTemplate, authoringTurns: AuthoringTurn[]) {
     setSaving(true);
     try {
       const definition = fromEditorDefinition(next.definition, original);
@@ -67,12 +68,14 @@ export function InstitutionTemplateEditor({
           description: next.description || null,
           visibility: next.visibility,
           definition,
+          authoringTurns,
         });
       } else {
         await updateTemplate(template!.id, {
           name: next.name,
           description: next.description || null,
           definition,
+          authoringTurns,
         });
         if (template!.visibility !== next.visibility) {
           await setTemplateVisibility(template!.id, next.visibility);
@@ -105,6 +108,7 @@ export function InstitutionTemplateEditor({
 
   return (
     <TemplateEditor
+      institutionId={institutionId}
       sourceDefinition={template?.definition}
       template={initial}
       isNew={isNew}

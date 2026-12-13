@@ -34,6 +34,7 @@ import {
   setTemplateAvailability,
   setTemplateDefaultListed,
 } from "@/lib/templates/actions";
+import { TemplateCard, TemplateCardList } from "@/components/Teacher/Templates/TemplateCard";
 import { TemplateViewDialog } from "@/components/Teacher/Templates/TemplateViewDialog";
 
 import AddFromLibraryDialog from "@/components/Teacher/Classes/Settings/AddFromLibraryDialog";
@@ -143,83 +144,78 @@ export default function ManageInstitutionActivityTemplates({
           <span className="font-medium">Create</span> to add one.
         </div>
       ) : (
-        <div className="space-y-3">
+        <TemplateCardList>
           {available.map((t) => {
             const isInstitutionOwned = t.owner_scope === "institution";
             return (
-              <div
+              <TemplateCard
                 key={t.id}
-                className="flex items-start justify-between gap-4 rounded-lg border bg-card p-4"
+                templateId={t.id}
+                name={t.name}
+                description={t.description}
+                onOpen={() => setViewTarget(t)}
+                badges={
+                  <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    {SCOPE_LABEL[t.owner_scope]}
+                  </span>
+                }
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="truncate font-medium">{t.name}</h3>
-                    <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      {SCOPE_LABEL[t.owner_scope]}
-                    </span>
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                    {t.description || "No description."}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <TooltipProvider delayDuration={300}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
-                          disabled={busyId === t.id}
-                          onClick={() =>
-                            handleDefaultListedChange(t, !t.default_listed)
-                          }
-                        >
-                          {t.default_listed ? (
-                            <Eye className="h-4 w-4" />
-                          ) : (
-                            <EyeOff className="h-4 w-4 text-muted-foreground" />
-                          )}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-[240px]">
-                        {t.default_listed
-                          ? "Default-listed: automatically available in every class in this institution. Click to make it opt-in instead."
-                          : "Opt-in: teachers can still find and add it via “Add from Library”. Click to make it default-listed for every class."}
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setViewTarget(t)}
-                  >
-                    View
-                  </Button>
-                  {isInstitutionOwned && (
-                    <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => router.push(`${basePath}/${t.id}/edit`)}
-                      >
-                        <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
-                      </Button>
+                <TooltipProvider delayDuration={300}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
                       <Button
                         variant="ghost"
-                        size="sm"
+                        size="icon"
+                        className="h-8 w-8"
                         disabled={busyId === t.id}
-                        onClick={() => setPendingArchive(t)}
+                        onClick={() =>
+                          handleDefaultListedChange(t, !t.default_listed)
+                        }
                       >
-                        <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove
+                        {t.default_listed ? (
+                          <Eye className="h-4 w-4" />
+                        ) : (
+                          <EyeOff className="h-4 w-4 text-muted-foreground" />
+                        )}
                       </Button>
-                    </>
-                  )}
-                </div>
-              </div>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-[240px]">
+                      {t.default_listed
+                        ? "Default-listed: automatically available in every class in this institution. Click to make it opt-in instead."
+                        : "Opt-in: teachers can still find and add it via “Add from Library”. Click to make it default-listed for every class."}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setViewTarget(t)}
+                >
+                  View
+                </Button>
+                {isInstitutionOwned && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => router.push(`${basePath}/${t.id}/edit`)}
+                    >
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busyId === t.id}
+                      onClick={() => setPendingArchive(t)}
+                    >
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove
+                    </Button>
+                  </>
+                )}
+              </TemplateCard>
             );
           })}
-        </div>
+          </TemplateCardList>
       )}
 
       <TemplateViewDialog

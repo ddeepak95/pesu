@@ -28,13 +28,17 @@ import {
   DOCUMENT_GUIDED_TEMPLATE_ID,
   type TemplateDefinition,
 } from "@/lib/activityTypes/templates";
-import { initialTrialExample, trialExampleSchema } from "@/lib/templates/trial";
+import { type TrialExample, trialExampleSchema } from "@/lib/templates/trial";
 
 interface Props {
   definition: TemplateDefinition;
   templateId: string | null;
   classDbId: string | null;
   readOnly: boolean;
+  /** A list card has already opened setup and owns the return focus. */
+  onDismiss?: () => void;
+  example: TrialExample;
+  setExample: (example: TrialExample) => void;
 }
 
 export function TemplateTrial({
@@ -42,9 +46,11 @@ export function TemplateTrial({
   templateId,
   classDbId,
   readOnly,
+  onDismiss,
+  example,
+  setExample,
 }: Props) {
-  const [open, setOpen] = useState(false);
-  const [example, setExample] = useState(initialTrialExample);
+  const [open, setOpen] = useState(Boolean(onDismiss));
   const [preview, setPreview] = useState<{
     assignment: Assignment;
     teacherId: string;
@@ -122,21 +128,25 @@ export function TemplateTrial({
   }
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => {
-          setError("");
-          setOpen(true);
-        }}
-      >
-        <Play />
-        Preview Activity
-      </Button>
+      {!onDismiss && (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            setError("");
+            setOpen(true);
+          }}
+        >
+          <Play />
+          Preview Activity
+        </Button>
+      )}
       <Dialog
         open={open}
         onOpenChange={(value) => {
-          if (!busy) setOpen(value);
+          if (busy) return;
+          setOpen(value);
+          if (!value) onDismiss?.();
         }}
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
@@ -298,7 +308,10 @@ export function TemplateTrial({
           assignment={preview.assignment}
           teacherId={preview.teacherId}
           initialPreviewSubmission={preview.assignment.assignment_id}
-          onExit={closePreview}
+          onExit={() => {
+            closePreview();
+            onDismiss?.();
+          }}
           onRestartPreview={() => {
             closePreview();
             setOpen(true);

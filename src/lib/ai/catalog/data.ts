@@ -430,8 +430,8 @@ export const CATALOG_FUNCTIONS: AppFunctionCatalogEntry[] = [
       {
         key: "activity_authoring",
         label: "Magic Create with AI",
-        description: "Generate and refine teacher activities.",
-        consumers: ["Assignment editor"],
+        description: "Generate and refine activities and activity templates.",
+        consumers: ["Assignment editor", "Activity template editor"],
       },
       {
         key: "rubric_generation",

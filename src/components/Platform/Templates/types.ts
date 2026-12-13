@@ -20,6 +20,7 @@ export type Visibility = "private" | "public";
 export type TemplateStatus = "active" | "archived";
 
 export interface TemplateDefinition {
+  previewExample?: import("@/lib/templates/trial").TrialExample;
   // Conversation prompt
   /** The system prompt — who the AI is and what it should do. */
   systemPrompt: string;

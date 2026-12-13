@@ -13,6 +13,7 @@ import {
   Share2,
 } from "lucide-react";
 
+import { TemplateCard, TemplateCardList } from "@/components/Teacher/Templates/TemplateCard";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -128,163 +129,164 @@ export function TemplateLibrary({
           clone a system or shared template.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <TemplateCardList classDbId={owner.scope === "class" ? owner.classId : null}>
           {templates.map((t) => {
             const isClone = t.forked_from !== null;
             const openEdit = () => router.push(`${basePath}/${t.id}/edit`);
             return (
-              <div
+              <TemplateCard
                 key={t.id}
-                className="group flex flex-col rounded-lg border bg-card p-4 transition-shadow hover:shadow-sm"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button onClick={openEdit} className="text-left">
-                    <h3 className="font-medium leading-tight">{t.name}</h3>
-                  </button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 shrink-0"
-                      >
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={openEdit}>
-                        <Pencil className="mr-2 h-4 w-4" /> Edit
-                      </DropdownMenuItem>
-                      {(owner.scope === "user" || owner.scope === "class") && (
-                        <DropdownMenuItem
-                          onClick={() =>
-                            void run(
-                              () =>
-                                cloneTemplate({
-                                  sourceId: t.id,
-                                  destScope: owner.scope,
-                                  classId:
-                                    owner.scope === "class"
-                                      ? owner.classId
-                                      : undefined,
-                                }),
-                              "Cloned into this library.",
-                            )
-                          }
-                        >
-                          <Copy className="mr-2 h-4 w-4" /> Clone
-                        </DropdownMenuItem>
-                      )}
-                      {t.visibility === "private" ? (
-                        <DropdownMenuItem
-                          onClick={() =>
-                            void run(
-                              () => setTemplateVisibility(t.id, "public"),
-                              "Template is now public (shareable by link).",
-                            )
-                          }
-                        >
-                          <Globe className="mr-2 h-4 w-4" /> Make public
-                        </DropdownMenuItem>
-                      ) : (
-                        <DropdownMenuItem
-                          onClick={() =>
-                            void run(
-                              () => setTemplateVisibility(t.id, "private"),
-                              "Template is now private.",
-                            )
-                          }
-                        >
-                          <Lock className="mr-2 h-4 w-4" /> Make private
-                        </DropdownMenuItem>
-                      )}
-                      {isClone && (
-                        <>
-                          <DropdownMenuItem onClick={() => setPendingPull(t)}>
-                            <RefreshCw className="mr-2 h-4 w-4" /> Update from
-                            source
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setPendingPublish(t)}>
-                            <Share2 className="mr-2 h-4 w-4" /> Publish as new
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onClick={() => setPendingArchive(t)}
-                        className="text-destructive focus:text-destructive"
-                      >
-                        <Archive className="mr-2 h-4 w-4" /> Archive
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-
-                <p className="mt-2 line-clamp-3 flex-1 text-sm text-muted-foreground">
-                  {t.description || "No description."}
-                </p>
-
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${
-                      t.visibility === "public"
-                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                        : "border-muted-foreground/30 bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {t.visibility}
-                  </span>
-                  {isClone && (
-                    <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-400">
-                      {t.origin_author_name
-                        ? `Based on ${t.origin_author_name}`
-                        : "Cloned"}
+                templateId={t.id}
+                name={t.name}
+                description={t.description}
+                onOpen={() => {
+                  const path = owner.scope === "user"
+                    ? `${basePath}/${t.id}`
+                    : `/activity-templates/${t.id}/preview`;
+                  router.push(owner.scope === "class" ? `${path}?classDbId=${owner.classId}` : path);
+                }}
+                badges={
+                  <>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${
+                        t.visibility === "public"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                          : "border-muted-foreground/30 bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {t.visibility}
                     </span>
-                  )}
-                  {(owner.scope === "system" || owner.scope === "institution") && (
-                    <TooltipProvider delayDuration={300}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <label className="ml-auto flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-                            <Switch
-                              checked={t.default_listed}
-                              onCheckedChange={(checked) =>
-                                void run(
-                                  () =>
-                                    setTemplateDefaultListed(
-                                      t.id,
-                                      checked,
-                                      owner.scope === "institution"
-                                        ? { institutionId: owner.institutionId }
-                                        : undefined,
-                                    ),
-                                  checked
-                                    ? `"${t.name}" is now default-listed in every class.`
-                                    : `"${t.name}" is now opt-in only.`,
-                                )
-                              }
-                            />
-                            Default listed
-                          </label>
-                        </TooltipTrigger>
-                        <TooltipContent className="max-w-[240px]">
-                          Default-listed templates are automatically available
-                          in every class&apos;s activity-type picker
-                          {owner.scope === "institution"
-                            ? " within this institution"
-                            : ""}
-                          . Turn this off to make it opt-in — teachers can
-                          still find and add it via &quot;Add from
-                          Library&quot;.
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  )}
-                </div>
-              </div>
+                    {isClone && (
+                      <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-400">
+                        {t.origin_author_name
+                          ? `Based on ${t.origin_author_name}`
+                          : "Cloned"}
+                      </span>
+                    )}
+                  </>
+                }
+              >
+                {(owner.scope === "system" ||
+                  owner.scope === "institution") && (
+                  <TooltipProvider delayDuration={300}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <label className="ml-auto flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                          <Switch
+                            checked={t.default_listed}
+                            onCheckedChange={(checked) =>
+                              void run(
+                                () =>
+                                  setTemplateDefaultListed(
+                                    t.id,
+                                    checked,
+                                    owner.scope === "institution"
+                                      ? { institutionId: owner.institutionId }
+                                      : undefined,
+                                  ),
+                                checked
+                                  ? `"${t.name}" is now default-listed in every class.`
+                                  : `"${t.name}" is now opt-in only.`,
+                              )
+                            }
+                          />
+                          Default listed
+                        </label>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-[240px]">
+                        Default-listed templates are automatically available in
+                        every class&apos;s activity-type picker
+                        {owner.scope === "institution"
+                          ? " within this institution"
+                          : ""}
+                        . Turn this off to make it opt-in — teachers can still
+                        find and add it via &quot;Add from Library&quot;.
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                )}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      aria-label={"Actions for " + t.name}
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 shrink-0"
+                    >
+                      <MoreVertical className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={openEdit}>
+                      <Pencil className="mr-2 h-4 w-4" /> Edit
+                    </DropdownMenuItem>
+                    {(owner.scope === "user" || owner.scope === "class") && (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          void run(
+                            () =>
+                              cloneTemplate({
+                                sourceId: t.id,
+                                destScope: owner.scope,
+                                classId:
+                                  owner.scope === "class"
+                                    ? owner.classId
+                                    : undefined,
+                              }),
+                            "Cloned into this library.",
+                          )
+                        }
+                      >
+                        <Copy className="mr-2 h-4 w-4" /> Clone
+                      </DropdownMenuItem>
+                    )}
+                    {t.visibility === "private" ? (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          void run(
+                            () => setTemplateVisibility(t.id, "public"),
+                            "Template is now public (shareable by link).",
+                          )
+                        }
+                      >
+                        <Globe className="mr-2 h-4 w-4" /> Make public
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          void run(
+                            () => setTemplateVisibility(t.id, "private"),
+                            "Template is now private.",
+                          )
+                        }
+                      >
+                        <Lock className="mr-2 h-4 w-4" /> Make private
+                      </DropdownMenuItem>
+                    )}
+                    {isClone && (
+                      <>
+                        <DropdownMenuItem onClick={() => setPendingPull(t)}>
+                          <RefreshCw className="mr-2 h-4 w-4" /> Update from
+                          source
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setPendingPublish(t)}>
+                          <Share2 className="mr-2 h-4 w-4" /> Publish as new
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => setPendingArchive(t)}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Archive className="mr-2 h-4 w-4" /> Archive
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </TemplateCard>
             );
           })}
-        </div>
+        </TemplateCardList>
       )}
 
       {/* Archive confirm */}

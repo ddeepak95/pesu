@@ -3,6 +3,7 @@ import useSWR, { mutate } from "swr";
 import {
   getTemplateById,
   listTemplateHistory,
+  listTemplateAuthoringTurns,
   listAvailableTemplatesForClass,
   listAvailableTemplatesForInstitution,
   listClassTemplateEnablement,
@@ -20,7 +21,7 @@ import {
 /** Invalidate every cached activity-template query (call after a mutation). */
 export function invalidateActivityTemplatesCache() {
   return mutate(key => Array.isArray(key) && [
-    "templateHistory", "templateById", "publicAssignment", "assignmentByIdTeacher",
+    "templateAuthoringTurns", "templateHistory", "templateById", "publicAssignment", "assignmentByIdTeacher",
     "assignmentsByIds", "assignmentsByIdsTeacher", "assignmentsByClassTeacher",
     "availableTemplatesForClass", "availableTemplatesForInstitution", "manageableTemplatesForInstitution",
     "classTemplates", "classTemplateEnablement", "institutionTemplateEnablement",
@@ -115,4 +116,9 @@ export function useMyTemplates(userId: string | null) {
 
 export function useTemplateHistory(templateId: string | null) {
   return useSWR(templateId ? ["templateHistory", templateId] : null, () => listTemplateHistory(templateId!));
+}
+
+export function useTemplateAuthoringTurns(templateId: string | null, userId: string | null) {
+  return useSWR(templateId && userId ? ["templateAuthoringTurns", templateId, userId] : null,
+    () => listTemplateAuthoringTurns(templateId!, userId!));
 }

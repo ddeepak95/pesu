@@ -1398,7 +1398,7 @@ export default function AssignmentForm({
                     )}
                   </div>
                 )}
-                {!readOnly && activityTemplateId && activityDefinition && (
+                {mode === "edit" && activityTemplateId && activityDefinition && (
                   <Select value="" onValueChange={resetTemplateField} disabled={effectiveDisabled}>
                     <SelectTrigger aria-label="Use template default"><SelectValue placeholder="Use template default" /></SelectTrigger>
                     <SelectContent>
