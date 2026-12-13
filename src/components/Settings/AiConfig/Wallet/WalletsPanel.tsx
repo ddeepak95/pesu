@@ -2,7 +2,6 @@
 
 import AiAccessAndLimitCard, {
   type AiSpendMode,
-  type ByokCounting,
 } from "@/components/Settings/AiConfig/AiAccessAndLimitCard";
 import { spendModeForWallet } from "@/lib/ai/metering/spendMode";
 import type {
@@ -42,11 +41,6 @@ interface WalletsPanelProps {
     mode: AiSpendMode,
   ) => void;
   onAdjustCredits: (walletId: string, delta: number) => void;
-  onByokCountingChange?: (
-    wallet: AiCreditWallet,
-    classId: string,
-    next: ByokCounting,
-  ) => void;
 }
 
 export default function WalletsPanel({
@@ -64,7 +58,6 @@ export default function WalletsPanel({
   canEditClassWallet,
   onSpendModeChange,
   onAdjustCredits,
-  onByokCountingChange,
 }: WalletsPanelProps) {
   const renderClassWalletCard = (classId: string) => {
     const platformWallet = classWallets.find((w) => w.class_id === classId);
@@ -86,19 +79,6 @@ export default function WalletsPanel({
         onAdjustCredits={
           platformWallet
             ? (delta) => onAdjustCredits(platformWallet.id, delta)
-            : undefined
-        }
-        byokCounting={
-          platformWallet
-            ? {
-                countInstitutionByok: platformWallet.count_institution_byok,
-                countClassByok: platformWallet.count_class_byok,
-              }
-            : undefined
-        }
-        onByokCountingChange={
-          platformWallet && onByokCountingChange
-            ? (next) => onByokCountingChange(platformWallet, classId, next)
             : undefined
         }
         readOnly={!canEditClassWallet(platformWallet)}
@@ -145,13 +125,7 @@ export default function WalletsPanel({
         {institutionId && (
           <DefaultClassWalletCreditsForm
             institutionId={institutionId}
-            defaultSettings={
-              defaultClassWalletSettings ?? {
-                credits: null,
-                countInstitutionByok: true,
-                countClassByok: false,
-              }
-            }
+            defaultSettings={defaultClassWalletSettings ?? { credits: null }}
           />
         )}
       </section>

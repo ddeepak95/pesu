@@ -11,8 +11,7 @@ export function assessCatalogReadiness(input: {
   catalogConfigured: boolean;
 }): AiConfigReadiness {
   const allowUsePlatformDefaults = input.institutionPolicy.allowUsePlatformDefaults;
-  const showClassBanner =
-    !allowUsePlatformDefaults && !input.catalogConfigured;
+  const showClassBanner = !input.catalogConfigured;
 
   return {
     showClassBanner,

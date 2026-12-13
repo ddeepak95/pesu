@@ -163,7 +163,7 @@ export default function ModalityBreakdownCard({
               <span className="h-3.5 w-3.5 rounded-sm border border-foreground/50 bg-current text-foreground" />
               {labels.platform}
             </span>
-            {!classScope && (
+            {totalInstitutionKey > 0 && (
               <span className="flex items-center gap-1.5">
                 <span
                   className="h-3.5 w-3.5 rounded-sm border border-foreground/50 bg-transparent text-foreground"
@@ -172,13 +172,15 @@ export default function ModalityBreakdownCard({
                 {labels.institution}
               </span>
             )}
-            <span className="flex items-center gap-1.5">
-              <span
-                className="h-3.5 w-3.5 rounded-sm border border-foreground/50 bg-transparent text-foreground"
-                style={CLASS_KEY_LEGEND_HATCH_STYLE}
-              />
-              {labels.class}
-            </span>
+            {totalClassKey > 0 && (
+              <span className="flex items-center gap-1.5">
+                <span
+                  className="h-3.5 w-3.5 rounded-sm border border-foreground/50 bg-transparent text-foreground"
+                  style={CLASS_KEY_LEGEND_HATCH_STYLE}
+                />
+                {labels.class}
+              </span>
+            )}
           </div>
         )}
       </CardHeader>

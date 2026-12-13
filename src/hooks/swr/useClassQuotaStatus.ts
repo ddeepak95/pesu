@@ -11,8 +11,7 @@ export interface QuotaStatusEntry {
 
 /**
  * Dual-debit cap model: `pool` is the institution's credit pool, `classCap`
- * the class's own spending cap (unrestricted when the class has none). BYOK
- * usage is unmetered and never appears here.
+ * the class's own spending cap (unrestricted when the class has none).
  */
 export interface ClassQuotaStatusResponse {
   pool: QuotaStatusEntry;

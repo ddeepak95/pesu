@@ -1,3 +1,4 @@
+import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { NextRequest, NextResponse } from "next/server";
 import type { KonvoSessionConfig } from "@/lib/konvo-voice/sessionConfig";
 import { getCatalogEntry } from "@/lib/konvo-voice/sessionCatalog";
@@ -406,6 +407,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ text, invocationId, aiMetadata } satisfies TranscribeResponse);
     });
   } catch (error) {
+    const denied = aiAccessDisabledResponse(error) ?? catalogNotConfiguredResponse(error);
+    if (denied) return NextResponse.json(denied.body, { status: denied.status });
     console.error("[konvo-voice/transcribe]", error);
     return NextResponse.json(
       {

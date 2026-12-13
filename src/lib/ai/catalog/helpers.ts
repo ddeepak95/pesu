@@ -530,13 +530,9 @@ function formatBindingSummary(
   const model = getModelEntry(binding.modelId);
   const provider = getProviderEntry(binding.providerId);
   if (!model || !provider) return null;
-  const provState = state.providers[binding.providerId];
-  const keyLabel =
-    (scope === "institution" || scope === "class") && provState?.usePlatformDefault
-      ? scope === "class"
-        ? "institution key"
-        : "platform key"
-      : "custom key";
+  const keyLabel = state.providers[binding.providerId]?.isActive
+    ? scope === "platform" ? "platform key" : "AI credits"
+    : "provider off";
   const reasoning = formatReasoningLabel(binding);
   const reasoningSuffix = reasoning ? ` · reasoning ${reasoning}` : "";
   return `${provider.label} · ${model.label}${reasoningSuffix} (${keyLabel})`;

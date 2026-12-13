@@ -4,19 +4,11 @@ import type { AppFunctionKey } from "@/lib/ai/catalog/appFunctions";
 import { resolveCatalogModelConfigForPlatform } from "@/lib/ai/catalog/resolveRuntime";
 import { getCachedResolveModelConfig } from "@/lib/ai/credentials/modelConfigCache";
 import { modelMetaFromResolved, type AiInvocationModelMeta } from "@/lib/ai/logging/types";
-import { assertClassAiAccessAllowed, assertPlatformAiAccessAllowed } from "@/lib/ai/metering/access";
-import { isByokSource } from "@/lib/ai/metering/keyOwner";
-import {
-  assertWithinQuota,
-  resolveByokCapWalletId,
-  resolveCapWalletId,
-} from "@/lib/ai/metering/quota";
+import { resolveCreditContext } from "@/lib/ai/metering/quota";
 import type { UsageType } from "@/lib/ai/metering/usageTypes";
 import { getLanguageModel } from "@/lib/ai/provider";
 import { providerOptionsForConfig } from "@/lib/ai/providerOptions";
 import type { OnRetryAttempt } from "@/lib/ai/retry";
-import { resolveInstitutionId } from "@/lib/logging/appLog";
-import { createServiceRoleClient } from "@/lib/supabase-server";
 import type { AiConfigSource } from "@/types/aiSettings";
 import type { FlexibleSchema } from "ai";
 import {
@@ -262,53 +254,7 @@ export async function resolveMeteredContext(input: {
       })
     : await resolveCatalogModelConfigForPlatform(input.appFunctionKey);
 
-  const institutionId = classDbId
-    ? await resolveInstitutionId(createServiceRoleClient(), classDbId)
-    : null;
-
-  let walletId: string | null = null;
-  if (institutionId && classDbId) {
-    const byok = isByokSource(keySource);
-
-    // Real-time kill switch (decision 1) — checked on every call that isn't
-    // using the class's own key, including ones already admitted at session
-    // start: unlike a wallet balance, an admin turning access off is meant
-    // to take effect immediately, not wait for the next session.
-    if (!byok) {
-      await assertPlatformAiAccessAllowed(institutionId);
-    }
-    if (keySource !== "class") {
-      await assertClassAiAccessAllowed(classDbId);
-    }
-
-    if (!byok) {
-      walletId = await resolveCapWalletId(institutionId, classDbId);
-
-      const shouldCheck =
-        input.context.admittedAtSessionStart !== true &&
-        input.context.quotaPolicy !== "ride-through";
-      if (shouldCheck) {
-        await assertWithinQuota({ institutionId, classId: classDbId });
-      }
-    } else {
-      // BYOK never debits or gates the institution pool — the provider bills
-      // the key owner. It counts against the class cap only when the cap's
-      // matching count_*_byok flag is on (walletId non-null is the signal
-      // completeAiInvocation uses to debit the cap alone).
-      walletId = await resolveByokCapWalletId(institutionId, classDbId, keySource);
-
-      const shouldCheck =
-        walletId !== null &&
-        input.context.admittedAtSessionStart !== true &&
-        input.context.quotaPolicy !== "ride-through";
-      if (shouldCheck) {
-        await assertWithinQuota(
-          { institutionId, classId: classDbId },
-          { includePool: false },
-        );
-      }
-    }
-  }
+  const { institutionId, walletId } = await resolveCreditContext(input.context);
 
   return { config, keySource, institutionId, walletId };
 }

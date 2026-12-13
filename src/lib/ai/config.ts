@@ -2,8 +2,7 @@
  * AI provider configuration.
  *
  * Reading env is centralised here so that getLanguageModel() stays pure
- * (no process.env reads inside the factory). Future BYOK flows resolve a
- * ResolvedModelConfig from DB/session and pass it directly to getLanguageModel().
+ * (no process.env reads inside the factory).
  *
  * Environment variables:
  *   AI_PROVIDER          - "google" (default) | "openai"

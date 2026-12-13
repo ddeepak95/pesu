@@ -11,8 +11,7 @@ import { getQuotaStatus, type WalletStatus } from "@/lib/ai/metering/quota";
  * getQuotaStatus (D4) once that's established.
  *
  * Dual-debit cap model: `pool` is the institution's credit pool, `classCap`
- * the class's own spending cap (unrestricted when the class has none). BYOK
- * usage is unmetered and has no status to report.
+ * the class's own spending cap (unrestricted when the class has none).
  */
 
 interface PublicQuotaStatus {

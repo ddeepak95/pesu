@@ -1,3 +1,5 @@
+import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
+import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalogConfig";
 import { getClassLearnerPrompt } from "@/lib/ai/classLearnerContext";
 import { after, NextRequest, NextResponse } from "next/server";
 import { getClassDbIdForAssignment } from "@/lib/assignments/assignmentClassCache";
@@ -1186,6 +1188,8 @@ export async function POST(request: NextRequest) {
     return new Response(readable, { headers: sseHeaders() });
     });
   } catch (error) {
+    const denied = aiAccessDisabledResponse(error) ?? catalogNotConfiguredResponse(error);
+    if (denied) return NextResponse.json(denied.body, { status: denied.status });
     console.error("[multimodal/turn]", error);
     return NextResponse.json(
       {

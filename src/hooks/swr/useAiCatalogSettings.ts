@@ -32,10 +32,12 @@ export function invalidateAiCatalogCache(
   scope?: AiSettingsScope,
   scopeId?: string,
 ) {
-  if (scope && scopeId) {
-    return mutate(aiCatalogKeys.scope(scope, scopeId));
-  }
-  return mutate((key) => Array.isArray(key) && key[0] === "ai-catalog");
+  return Promise.all([
+    scope && scopeId
+      ? mutate(aiCatalogKeys.scope(scope, scopeId))
+      : mutate((key) => Array.isArray(key) && key[0] === "ai-catalog"),
+    mutate((key) => Array.isArray(key) && key[0] === "ai-catalog-readiness"),
+  ]);
 }
 
 export function useAiCatalogSettings(

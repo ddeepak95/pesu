@@ -5,11 +5,9 @@ import { PLATFORM_SCOPE_ID } from "@/lib/ai/credentials/constants";
 import {
   buildEffectiveCatalogRuntimeState,
   getProviderApiKey,
-  getProviderApiKeySource,
 } from "@/lib/ai/catalog/buildEffectiveRuntime";
 import { getCatalogSecretsForScope } from "@/lib/queries/aiCatalog";
 import { createServiceRoleClient } from "@/lib/supabase-server";
-import type { AiConfigSource } from "@/types/aiSettings";
 
 /** Per warm server instance; not shared across lambdas/regions. */
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -122,101 +120,14 @@ export async function resolveProviderApiKeyForAssignment(
       return getProviderApiKey(runtime, providerId);
     })()
       .then((providerApiKey) => {
-        setCached(key, providerApiKey);
+        if (inflight.get(key) === pending) setCached(key, providerApiKey);
         return providerApiKey;
       })
       .finally(() => {
-        inflight.delete(key);
+        if (inflight.get(key) === pending) inflight.delete(key);
       });
     inflight.set(key, pending);
   }
 
   return pending;
 }
-
-export interface ProviderApiKeyWithSource {
-  apiKey: string | null;
-  keySource: AiConfigSource;
-}
-
-type SpeechProviderKeySourceCacheStore = {
-  cache: Map<string, ProviderApiKeyWithSource>;
-  inflight: Map<string, Promise<ProviderApiKeyWithSource>>;
-};
-
-const globalSourceStore = globalThis as typeof globalThis & {
-  __speechProviderKeySourceCacheStore?: SpeechProviderKeySourceCacheStore;
-};
-
-function getSourceStore(): SpeechProviderKeySourceCacheStore {
-  if (!globalSourceStore.__speechProviderKeySourceCacheStore) {
-    globalSourceStore.__speechProviderKeySourceCacheStore = {
-      cache: new Map(),
-      inflight: new Map(),
-    };
-  }
-  return globalSourceStore.__speechProviderKeySourceCacheStore;
-}
-
-/**
- * Same resolution as resolveProviderApiKeyForAssignment, but also reports
- * which scope supplied the key (class/institution -> BYOK, unmetered;
- * platform/env -> platform-paid) — needed by the gateway to derive
- * ai_key_source for metering (§5.0, §7.1, §7.2). Gateway-internal only.
- */
-export async function resolveProviderApiKeyWithSourceForAssignment(
-  assignmentId: string,
-  providerId: ProviderId,
-): Promise<ProviderApiKeyWithSource> {
-  const key = cacheKey(assignmentId, providerId);
-  const { cache, inflight } = getSourceStore();
-
-  const hit = cache.get(key);
-  if (hit) return hit;
-
-  let pending = inflight.get(key);
-  if (!pending) {
-    pending = (async () => {
-      const { classDbId, institutionId } =
-        await loadClassAndInstitutionForAssignment(assignmentId);
-      if (!classDbId) {
-        return { apiKey: null, keySource: "env" as AiConfigSource };
-      }
-
-      const service = createServiceRoleClient();
-      const [platformSecrets, institutionSecrets, classSecrets] = await Promise.all([
-        getCatalogSecretsForScope(service, "platform", PLATFORM_SCOPE_ID),
-        institutionId
-          ? getCatalogSecretsForScope(service, "institution", institutionId)
-          : Promise.resolve(null),
-        getCatalogSecretsForScope(service, "class", classDbId),
-      ]);
-
-      const runtime = buildEffectiveCatalogRuntimeState(
-        platformSecrets,
-        institutionSecrets,
-        classSecrets,
-      );
-      return {
-        apiKey: getProviderApiKey(runtime, providerId),
-        keySource: getProviderApiKeySource(runtime, providerId),
-      };
-    })()
-      .then((result) => {
-        cache.set(key, result);
-        return result;
-      })
-      .finally(() => {
-        inflight.delete(key);
-      });
-    inflight.set(key, pending);
-  }
-
-  return pending;
-}
-
-// Cache invalidation/clear helpers live in speechKeyCacheAdmin.ts — split out
-// so admin flows (AI settings changes) don't need to import this
-// credential-resolution module, which the gateway boundary (§7.2) restricts
-// to src/lib/ai/gateway/**. Both files address the same globalThis-backed
-// stores by key, so no cross-file export is needed.

@@ -10,7 +10,6 @@ import { parseAppFunctionKey } from "@/lib/ai/catalog/appFunctions";
 import {
   buildEffectiveCatalogRuntimeState,
   getProviderApiKey,
-  getProviderApiKeySource,
   resolveCatalogFunctionBinding,
 } from "@/lib/ai/catalog/buildEffectiveRuntime";
 import { getModelEntry } from "@/lib/ai/catalog/helpers";
@@ -159,8 +158,6 @@ export async function resolveCatalogModelConfigForClass(input: {
     llmProvider,
   );
 
-  const keySource = getProviderApiKeySource(runtime, binding.providerId);
-
   return {
     config: {
       provider: toLlmProvider(binding.providerId),
@@ -168,6 +165,6 @@ export async function resolveCatalogModelConfigForClass(input: {
       modelId: binding.modelId,
       providerOptions,
     },
-    keySource,
+    keySource: "platform",
   };
 }

@@ -3,8 +3,7 @@
  *
  * Accepts a ResolvedModelConfig and returns a LanguageModel instance from the
  * appropriate @ai-sdk/* provider. No process.env reads here — all config comes
- * from the caller (getDefaultModelConfigFromEnv() for default usage, or
- * user-supplied config for future BYOK flows).
+ * from the resolved configuration.
  */
 
 import { createGoogleGenerativeAI } from "@ai-sdk/google";

@@ -2,7 +2,6 @@ import "server-only";
 
 import type { ProviderId } from "@/lib/ai/catalog/types";
 import { createServiceRoleClient } from "@/lib/supabase-server";
-import type { ProviderApiKeyWithSource } from "./resolveProviderKey";
 
 /**
  * Cache-invalidation/clear helpers, split out of resolveProviderKey.ts
@@ -17,14 +16,8 @@ type SpeechProviderKeyCacheStore = {
   cache: Map<string, CacheEntry>;
   inflight: Map<string, Promise<string | null>>;
 };
-type SpeechProviderKeySourceCacheStore = {
-  cache: Map<string, ProviderApiKeyWithSource>;
-  inflight: Map<string, Promise<ProviderApiKeyWithSource>>;
-};
-
 const globalStore = globalThis as typeof globalThis & {
   __speechProviderKeyCacheStore?: SpeechProviderKeyCacheStore;
-  __speechProviderKeySourceCacheStore?: SpeechProviderKeySourceCacheStore;
 };
 
 function getStore(): SpeechProviderKeyCacheStore {
@@ -32,13 +25,6 @@ function getStore(): SpeechProviderKeyCacheStore {
     globalStore.__speechProviderKeyCacheStore = { cache: new Map(), inflight: new Map() };
   }
   return globalStore.__speechProviderKeyCacheStore;
-}
-
-function getSourceStore(): SpeechProviderKeySourceCacheStore {
-  if (!globalStore.__speechProviderKeySourceCacheStore) {
-    globalStore.__speechProviderKeySourceCacheStore = { cache: new Map(), inflight: new Map() };
-  }
-  return globalStore.__speechProviderKeySourceCacheStore;
 }
 
 function cacheKey(assignmentId: string, providerId: ProviderId): string {
@@ -50,13 +36,10 @@ export function invalidateSpeechProviderKeyCacheForAssignment(
   providerId?: ProviderId,
 ): void {
   const { cache, inflight } = getStore();
-  const { cache: sourceCache, inflight: sourceInflight } = getSourceStore();
   if (providerId) {
     const key = cacheKey(assignmentId, providerId);
     cache.delete(key);
     inflight.delete(key);
-    sourceCache.delete(key);
-    sourceInflight.delete(key);
     return;
   }
 
@@ -66,12 +49,6 @@ export function invalidateSpeechProviderKeyCacheForAssignment(
   }
   for (const key of inflight.keys()) {
     if (key.endsWith(suffix)) inflight.delete(key);
-  }
-  for (const key of sourceCache.keys()) {
-    if (key.endsWith(suffix)) sourceCache.delete(key);
-  }
-  for (const key of sourceInflight.keys()) {
-    if (key.endsWith(suffix)) sourceInflight.delete(key);
   }
 }
 
@@ -115,7 +92,4 @@ export function clearSpeechProviderKeyCache(): void {
   const store = getStore();
   store.cache.clear();
   store.inflight.clear();
-  const sourceStore = getSourceStore();
-  sourceStore.cache.clear();
-  sourceStore.inflight.clear();
 }

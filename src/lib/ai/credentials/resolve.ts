@@ -15,12 +15,6 @@ export interface ResolveModelConfigResult {
   keySource: AiConfigSource;
 }
 
-/** Log-friendly label: platform defaults vs institution/class custom keys. */
-export function aiKeySourceLogLabel(source: AiConfigSource): "platform" | "custom" {
-  if (source === "institution" || source === "class") return "custom";
-  return "platform";
-}
-
 export class AiNotConfiguredError extends Error {
   readonly code = AI_NOT_CONFIGURED_ERROR_CODE;
 

@@ -8,7 +8,7 @@ export type AiConfigSource =
 export interface AiInstitutionPolicy {
   allowAdminEditProviders: boolean;
   allowAdminEditFunctions: boolean;
-  /** When false, institution cannot use platform defaults; must set custom API keys. */
+  /** When false, AI credits are disabled for the institution. */
   allowUsePlatformDefaults: boolean;
   /** Default used by any class with no explicit allowChildOverride* override. */
   defaultAllowChildOverrideProviders: boolean;

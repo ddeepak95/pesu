@@ -98,11 +98,7 @@ export default function ClassAiManagementTab({
           )}
           {!classAccessEnabled && canViewConfiguration && (
             <p className="text-sm text-muted-foreground">
-              This class isn&apos;t using the institution&apos;s AI setup —{" "}
-              <a href="#class-ai-provider-config" className="underline">
-                configure the class&apos;s own AI provider keys
-              </a>{" "}
-              below.
+              AI access is off for this class.
             </p>
           )}
           {canViewConfiguration && (

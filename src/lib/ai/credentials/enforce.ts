@@ -50,12 +50,7 @@ export function assertCanEditClassAiConfig(input: {
   }
 }
 
-/**
- * Institution-scope providers may only fall back to the platform key when the
- * platform has granted `allow_use_platform_defaults`. Class scope is exempt —
- * a class inheriting its *institution's* key is governed by
- * `allow_child_override_providers`, not this lock.
- */
+/** Only an enabled institution can opt into platform credits. */
 export function assertCanUsePlatformDefault(input: {
   scope: "institution" | "class";
   usePlatform: boolean;
@@ -64,7 +59,7 @@ export function assertCanUsePlatformDefault(input: {
   if (input.scope !== "institution" || !input.usePlatform) return;
   if (!input.institutionPolicy.allowUsePlatformDefaults) {
     throw new Error(
-      "This institution is not allowed to use platform default keys",
+      "This institution is not allowed to use platform AI credits",
     );
   }
 }

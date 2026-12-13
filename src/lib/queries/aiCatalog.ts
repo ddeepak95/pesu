@@ -20,7 +20,7 @@ import type {
 } from "@/types/aiCatalog";
 
 const PROVIDER_COLUMNS =
-  "scope, scope_id, provider_id, use_platform_default, is_active, encrypted_api_key, key_hint, updated_by, updated_at";
+  "scope, scope_id, provider_id, use_platform_default, is_active, key_hint, updated_by, updated_at";
 
 const BINDING_COLUMNS =
   "scope, scope_id, binding_key, provider_id, model_id, reasoning_json, updated_by, updated_at";
@@ -42,19 +42,27 @@ export function catalogScopeToDbScope(scope: AiSettingsScope): AiConfigScope {
   return scope;
 }
 
-export async function listProviderActivationsForScope(
+type ProviderSelection = Omit<AiProviderActivationRow, "encrypted_api_key"> & {
+  encrypted_api_key?: string | null;
+};
+
+async function listProviderActivationsForScope(
   supabase: SupabaseClient,
   scope: AiSettingsScope,
   scopeId: string,
+  includePlatformKey = false,
 ): Promise<AiProviderActivationRow[]> {
   const normalizedId = normalizeCatalogScopeId(scope, scopeId);
+  const columns = includePlatformKey && scope === "platform"
+    ? `${PROVIDER_COLUMNS}, encrypted_api_key` as const
+    : PROVIDER_COLUMNS;
   const { data, error } = await supabase
     .from("ai_provider_activations")
-    .select(PROVIDER_COLUMNS)
+    .select<string, ProviderSelection>(columns)
     .eq("scope", catalogScopeToDbScope(scope))
     .eq("scope_id", normalizedId);
   if (error) throw error;
-  return (data ?? []) as AiProviderActivationRow[];
+  return (data ?? []).map((row) => ({ ...row, encrypted_api_key: row.encrypted_api_key ?? null }));
 }
 
 export async function listFunctionBindingsForScope(
@@ -92,9 +100,9 @@ function rowToProviderState(
         };
   if (!row) return base;
   return {
-    isActive: row.is_active,
+    isActive: scope === "platform" && row.is_active,
     apiKey: "",
-    keyHint: row.key_hint,
+    keyHint: scope === "platform" ? row.key_hint : null,
     usePlatformDefault: row.use_platform_default,
   };
 }
@@ -139,7 +147,7 @@ export async function getCatalogSecretsForScope(
   scopeId: string,
 ): Promise<CatalogScopeSecrets> {
   const [providers, bindings] = await Promise.all([
-    listProviderActivationsForScope(supabase, scope, scopeId),
+    listProviderActivationsForScope(supabase, scope, scopeId, true),
     listFunctionBindingsForScope(supabase, scope, scopeId),
   ]);
   return { providers, bindings };
@@ -262,15 +270,14 @@ export async function forceProvidersOffPlatformDefault(
     const existing = existingById.get(id);
     return !existing || existing.use_platform_default;
   }).map((id) => {
-    const existing = existingById.get(id);
     return {
       scope: catalogScopeToDbScope(scope),
       scope_id: normalizedId,
       provider_id: id,
       use_platform_default: false,
-      is_active: existing?.is_active ?? false,
-      encrypted_api_key: existing?.encrypted_api_key ?? null,
-      key_hint: existing?.key_hint ?? null,
+      is_active: false,
+      encrypted_api_key: null,
+      key_hint: null,
       updated_by: updatedBy,
       updated_at: new Date().toISOString(),
     };

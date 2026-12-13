@@ -21,13 +21,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { useTrackedRouter } from "@/hooks/useTrackedRouter";
 import { setDefaultClassWalletCreditsResultAction } from "@/lib/ai/metering/actions";
-import type {
-  AiSpendMode,
-  ByokCounting,
-} from "@/components/Settings/AiConfig/AiAccessAndLimitCard";
+import type { AiSpendMode } from "@/components/Settings/AiConfig/AiAccessAndLimitCard";
 import type { DefaultClassWalletSettings } from "@/lib/queries/aiCreditWallets";
 
 interface DefaultClassWalletCreditsFormProps {
@@ -35,16 +31,6 @@ interface DefaultClassWalletCreditsFormProps {
   defaultSettings: DefaultClassWalletSettings;
 }
 
-/**
- * Defaults a newly created class's auto-provisioned wallet starts with
- * (seed_class_ai_credit_wallet trigger): the credit limit plus the two BYOK
- * counting flags. `credits: null` = unbounded — the new class gets no wallet
- * row, which also leaves the BYOK flags inert (no cap = nothing to count).
- * Unlike the wallet cards, "Available Credits" here is just a plain settable
- * number (there's no real wallet/balance to add to yet — the class doesn't
- * exist), so edits go through a dialog that sets an absolute value rather
- * than a delta.
- */
 export default function DefaultClassWalletCreditsForm({
   institutionId,
   defaultSettings,
@@ -54,17 +40,13 @@ export default function DefaultClassWalletCreditsForm({
     defaultSettings.credits == null ? "unbounded" : "limited",
   );
   const [credits, setCredits] = useState(defaultSettings.credits ?? 0);
-  const [byokCounting, setByokCounting] = useState<ByokCounting>({
-    countInstitutionByok: defaultSettings.countInstitutionByok,
-    countClassByok: defaultSettings.countClassByok,
-  });
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editValue, setEditValue] = useState("");
 
   const save = (
-    next: { credits: number | null } & ByokCounting,
+    next: { credits: number | null },
     onFail: () => void,
   ) => {
     setError(null);
@@ -86,19 +68,13 @@ export default function DefaultClassWalletCreditsForm({
     const previous = mode;
     setMode(next);
     save(
-      { credits: next === "unbounded" ? null : credits, ...byokCounting },
+      { credits: next === "unbounded" ? null : credits },
       () => setMode(previous),
     );
     if (next === "limited" && credits === 0) {
       setEditValue("0");
       setEditOpen(true);
     }
-  };
-
-  const handleByokCountingChange = (next: ByokCounting) => {
-    const previous = byokCounting;
-    setByokCounting(next);
-    save({ credits, ...next }, () => setByokCounting(previous));
   };
 
   const openEdit = () => {
@@ -110,7 +86,7 @@ export default function DefaultClassWalletCreditsForm({
     const value = Number(editValue) || 0;
     const previous = credits;
     setCredits(value);
-    save({ credits: value, ...byokCounting }, () => setCredits(previous));
+    save({ credits: value }, () => setCredits(previous));
     setEditOpen(false);
   };
 
@@ -152,52 +128,6 @@ export default function DefaultClassWalletCreditsForm({
                 </Button>
               </div>
             </div>
-          )}
-          {mode === "limited" && (
-            <>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <Label className="text-sm font-normal">
-                    Count institution key (BYOK) usage toward this limit
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Usage served by the institution&apos;s own API keys draws down
-                    the class limit. It never spends institution AI credits.
-                  </p>
-                </div>
-                <Switch
-                  checked={byokCounting.countInstitutionByok}
-                  onCheckedChange={(checked) =>
-                    handleByokCountingChange({
-                      ...byokCounting,
-                      countInstitutionByok: checked,
-                    })
-                  }
-                  disabled={pending}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <Label className="text-sm font-normal">
-                    Count class key (BYOK) usage toward this limit
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Usage served by a class&apos;s own API keys draws down that
-                    class&apos;s limit.
-                  </p>
-                </div>
-                <Switch
-                  checked={byokCounting.countClassByok}
-                  onCheckedChange={(checked) =>
-                    handleByokCountingChange({
-                      ...byokCounting,
-                      countClassByok: checked,
-                    })
-                  }
-                  disabled={pending}
-                />
-              </div>
-            </>
           )}
           {error && <p className="text-sm text-destructive">{error}</p>}
         </CardContent>

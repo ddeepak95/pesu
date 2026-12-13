@@ -9,8 +9,6 @@ import {
   usageTypeHasTokenMetrics,
   type TokenDetails,
 } from "@/lib/ai/metering/computeUsage";
-import { isByokSource } from "@/lib/ai/metering/keyOwner";
-import type { AiConfigSource } from "@/types/aiSettings";
 import { CURRENT_RATE_VERSION } from "@/lib/ai/metering/rates";
 import type { UsageType } from "@/lib/ai/metering/usageTypes";
 import { logAppEvent, resolveInstitutionId } from "@/lib/logging/appLog";
@@ -582,28 +580,21 @@ export async function completeAiInvocation(
     }
   }
 
-  // Wallet debit (D1), dual-debit cap model: every completed platform-key
-  // invocation under an institution debits the institution pool, plus the
-  // class cap when the invocation carries one (wallet_id). BYOK invocations
-  // (institution/class own key) never debit the pool; they debit the class
-  // cap alone when the gateway attributed one (wallet_id set because the
-  // cap's count_*_byok flag was on at resolve time), otherwise nothing. No
-  // floor at zero (decision #7): a session admitted at attempt-start may
-  // legitimately drive its wallet negative mid-session.
+  // In-flight legacy invocations retain the debit policy recorded at their start.
   const debitInstitutionId = (startedRow?.institution_id as string | null) ?? null;
   const capWalletId = (startedRow?.wallet_id as string | null) ?? null;
   const keySource = (startedRow?.ai_key_source as string | null) ?? null;
-  const isByok = keySource != null && isByokSource(keySource as AiConfigSource);
+  const usesPlatformCredits = keySource !== "institution" && keySource !== "class";
   if (
     computed.credits != null &&
     debitInstitutionId &&
-    (!isByok || capWalletId != null)
+    (usesPlatformCredits || capWalletId != null)
   ) {
     const debitInput = {
       institutionId: debitInstitutionId,
       capWalletId,
       credits: computed.credits,
-      includePool: !isByok,
+      includePool: usesPlatformCredits,
     };
     const firstDebitSucceeded = await debitUsageWallets(debitInput);
     if (!firstDebitSucceeded) {

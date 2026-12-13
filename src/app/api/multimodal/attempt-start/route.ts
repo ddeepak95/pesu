@@ -1,3 +1,5 @@
+import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
+import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalogConfig";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getClassDbIdForAssignment } from "@/lib/assignments/assignmentClassCache";
@@ -92,7 +94,7 @@ export async function POST(request: NextRequest) {
     logContext.classId = classDbId;
 
     try {
-      await assertSessionCanStart({ classDbId, assignmentId });
+      await assertSessionCanStart({ classDbId });
     } catch (error) {
       if (error instanceof QuotaExceededError) {
         const quotaBlocked = quotaExceededResponse(error);
@@ -133,6 +135,8 @@ export async function POST(request: NextRequest) {
       attemptNumber: attempt.attempt_number,
     });
   } catch (error) {
+    const denied = aiAccessDisabledResponse(error) ?? catalogNotConfiguredResponse(error);
+    if (denied) return NextResponse.json(denied.body, { status: denied.status });
     console.error("[multimodal/attempt-start]", error);
     const classified = classifyAiError(error);
     logAppEvent({

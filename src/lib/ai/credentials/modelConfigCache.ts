@@ -76,11 +76,11 @@ export async function getCachedResolveModelConfig(input: {
       appFunctionKey: input.appFunctionKey,
     })
       .then((result) => {
-        setCached(key, result);
+        if (inflight.get(key) === pending) setCached(key, result);
         return result;
       })
       .finally(() => {
-        inflight.delete(key);
+        if (inflight.get(key) === pending) inflight.delete(key);
       });
     inflight.set(key, pending);
   }

@@ -52,7 +52,7 @@ interface AiSettingsPageContentProps {
   classOverridePolicy?: AiClassOverridePolicy;
   classShortId?: string | null;
   showLocks?: boolean;
-  /** Class scope only — the class's AI-access toggle (ai_class_settings.ai_access_enabled). Gates whether providers may fall back to the institution's key. */
+  /** Class scope only — the class's AI-access toggle (ai_class_settings.ai_access_enabled). Controls access to institution AI credits. */
   classAccessEnabled?: boolean;
 }
 
@@ -124,10 +124,6 @@ export default function AiSettingsPageContent({
     return state;
   }, [scope, state, platformState, institutionState]);
 
-  // What "Institution Default" resolves to per provider at class scope —
-  // institution BYOK when the institution has its own active key, otherwise
-  // the platform's credit-metered key. Display-only: just the source enum
-  // crosses into the card, never key material.
   const institutionDefaultSources = useMemo(() => {
     if (scope !== "class" || !institutionState || !platformState) {
       return undefined;
@@ -137,11 +133,7 @@ export default function AiSettingsPageContent({
       const inst = institutionState.providers[provider.id];
       const plat = platformState.providers[provider.id];
       map[provider.id] =
-        inst?.isActive && !inst.usePlatformDefault
-          ? "institution"
-          : plat?.isActive
-            ? "platform"
-            : "none";
+        inst?.usePlatformDefault && plat?.isActive ? "platform" : "none";
     }
     return map;
   }, [scope, institutionState, platformState]);

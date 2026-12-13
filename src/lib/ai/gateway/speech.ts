@@ -17,18 +17,10 @@ import {
   SarvamTtsWebSocketSession,
   SARVAM_WS_TTS_MIME,
 } from "@/lib/konvo-voice/speech/providers/sarvam/ws-stream";
-import { resolveProviderApiKeyWithSourceForAssignment } from "@/lib/konvo-voice/speech/resolveProviderKey";
+import { resolveProviderApiKeyForAssignment } from "@/lib/konvo-voice/speech/resolveProviderKey";
 import { withRetry } from "@/lib/ai/retry";
-import { assertClassAiAccessAllowed, assertPlatformAiAccessAllowed } from "@/lib/ai/metering/access";
-import { isByokSource } from "@/lib/ai/metering/keyOwner";
-import {
-  assertWithinQuota,
-  resolveByokCapWalletId,
-  resolveCapWalletId,
-} from "@/lib/ai/metering/quota";
-import { resolveInstitutionId } from "@/lib/logging/appLog";
-import { createServiceRoleClient } from "@/lib/supabase-server";
-import type { AiConfigSource } from "@/types/aiSettings";
+import { resolveCreditContext } from "@/lib/ai/metering/quota";
+import { AiNotConfiguredError } from "@/lib/ai/credentials/resolve";
 import type {
   SttProvider,
   SynthesizeInput,
@@ -429,69 +421,25 @@ export async function resolveMeteredSpeech(input: {
   assignmentId: string | null;
   context: AiCallContext;
 }): Promise<MeteredSttClient | MeteredTtsClient> {
-  const { apiKey, keySource } = input.assignmentId
-    ? await resolveProviderApiKeyWithSourceForAssignment(
-        input.assignmentId,
-        input.catalogEntry.providerId,
-      )
-    : { apiKey: null, keySource: "env" as const };
+  const apiKey = input.assignmentId && input.context.classDbId
+    ? await resolveProviderApiKeyForAssignment(input.assignmentId, input.catalogEntry.providerId)
+    : null;
+  if ((input.assignmentId || input.context.classDbId) && !apiKey) {
+    throw new AiNotConfiguredError("This speech provider is unavailable for this class.");
+  }
   const modelMeta: AiInvocationModelMeta = {
     provider: input.catalogEntry.providerId,
     // Catalog id, not apiModelId — keeps ai_model_id aligned with the rate
     // card, which is keyed off the catalog (§4.4).
     modelId: input.catalogEntry.id,
-    keySource,
+    keySource: apiKey ? "platform" : "env",
   };
 
   // Quota enforcement (D2, D6) — mirrors resolveMeteredModel: institutionId/
   // walletId resolved once here, right after keySource is known and before
   // the handle is constructed; the per-call balance check is skipped for
   // calls already admitted at session start or explicitly ride-through.
-  const classDbId = input.context.classDbId;
-  const institutionId = classDbId
-    ? await resolveInstitutionId(createServiceRoleClient(), classDbId)
-    : null;
-
-  let walletId: string | null = null;
-  if (institutionId && classDbId) {
-    const byok = isByokSource(keySource);
-
-    // Real-time kill switch (decision 1) — see the matching comment in
-    // resolveMeteredModel (model.ts). Checked on every call that isn't using
-    // the class's own key.
-    if (!byok) {
-      await assertPlatformAiAccessAllowed(institutionId);
-    }
-    if (keySource !== "class") {
-      await assertClassAiAccessAllowed(classDbId);
-    }
-
-    if (!byok) {
-      walletId = await resolveCapWalletId(institutionId, classDbId);
-
-      const shouldCheck =
-        input.context.admittedAtSessionStart !== true &&
-        input.context.quotaPolicy !== "ride-through";
-      if (shouldCheck) {
-        await assertWithinQuota({ institutionId, classId: classDbId });
-      }
-    } else {
-      // BYOK never debits or gates the institution pool — see the matching
-      // comment in resolveMeteredModel (model.ts).
-      walletId = await resolveByokCapWalletId(institutionId, classDbId, keySource);
-
-      const shouldCheck =
-        walletId !== null &&
-        input.context.admittedAtSessionStart !== true &&
-        input.context.quotaPolicy !== "ride-through";
-      if (shouldCheck) {
-        await assertWithinQuota(
-          { institutionId, classId: classDbId },
-          { includePool: false },
-        );
-      }
-    }
-  }
+  const { institutionId, walletId } = await resolveCreditContext(input.context);
 
   if (input.kind === "stt") {
     const provider = getSttProvider(input.catalogEntry.id);
@@ -517,23 +465,4 @@ export async function resolveMeteredSpeech(input: {
     institutionId,
     walletId,
   );
-}
-
-/**
- * Resolves only the keySource for a speech provider — never the decrypted
- * API key itself. Exists so session-start admission (assertSessionCanStart,
- * dev-docs/ai-usage-metering-phase3-plan.md D6) can learn whether an STT/TTS
- * surface spends platform credits (vs unmetered BYOK) without importing the
- * restricted speech-provider-key module directly (§7.2 import boundary) —
- * that module may only be touched inside src/lib/ai/gateway/**.
- */
-export async function resolveSpeechKeySource(
-  providerId: ModelCatalogEntry["providerId"],
-  assignmentId: string,
-): Promise<AiConfigSource> {
-  const { keySource } = await resolveProviderApiKeyWithSourceForAssignment(
-    assignmentId,
-    providerId,
-  );
-  return keySource;
 }

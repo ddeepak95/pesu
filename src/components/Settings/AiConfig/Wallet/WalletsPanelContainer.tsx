@@ -11,10 +11,7 @@ import {
   updateWalletPolicyResultAction,
 } from "@/lib/ai/metering/actions";
 import { enforcementForSpendMode } from "@/lib/ai/metering/spendMode";
-import type {
-  AiSpendMode,
-  ByokCounting,
-} from "@/components/Settings/AiConfig/AiAccessAndLimitCard";
+import type { AiSpendMode } from "@/components/Settings/AiConfig/AiAccessAndLimitCard";
 import type {
   AiCreditWallet,
   DefaultClassWalletSettings,
@@ -52,10 +49,6 @@ interface WalletsPanelContainerProps {
  * setInstitutionAiConfigLocksAction. Holds an optimistic local copy of the
  * wallet/access state, resynced from props whenever the server parent
  * re-renders with fresh data (router.refresh() after a successful action).
- * BYOK usage is unmetered and has no wallets to manage here. No wallet needs
- * to exist ahead of time: switching Credit Limits to "Limited" with no wallet
- * yet creates one transparently (no wallet = unrestricted, same as
- * Unbounded).
  */
 export default function WalletsPanelContainer({
   scope,
@@ -190,49 +183,12 @@ export default function WalletsPanelContainer({
         enforcement,
         maxBalance: wallet.max_balance,
         softWarnThreshold: wallet.soft_warn_threshold,
-        countInstitutionByok: wallet.count_institution_byok,
-        countClassByok: wallet.count_class_byok,
         classId,
         classShortId: classId ? classById.get(classId)?.shortId : undefined,
       });
       if (!result.ok) {
         patchWallet(wallet.id, { enforcement: previous });
         setError(result.error ?? "Failed to update spending");
-        return;
-      }
-      router.refresh();
-    });
-  };
-
-  const handleByokCountingChange = (
-    wallet: AiCreditWallet,
-    classId: string,
-    next: ByokCounting,
-  ) => {
-    setError(null);
-    const previous = {
-      count_institution_byok: wallet.count_institution_byok,
-      count_class_byok: wallet.count_class_byok,
-    };
-    patchWallet(wallet.id, {
-      count_institution_byok: next.countInstitutionByok,
-      count_class_byok: next.countClassByok,
-    });
-    startTransition(async () => {
-      const result = await updateWalletPolicyResultAction({
-        institutionId,
-        walletId: wallet.id,
-        enforcement: wallet.enforcement,
-        maxBalance: wallet.max_balance,
-        softWarnThreshold: wallet.soft_warn_threshold,
-        countInstitutionByok: next.countInstitutionByok,
-        countClassByok: next.countClassByok,
-        classId,
-        classShortId: classById.get(classId)?.shortId,
-      });
-      if (!result.ok) {
-        patchWallet(wallet.id, previous);
-        setError(result.error ?? "Failed to update BYOK counting");
         return;
       }
       router.refresh();
@@ -283,7 +239,6 @@ export default function WalletsPanelContainer({
         canEditClassWallet={canEditClassWallet}
         onSpendModeChange={handleSpendModeChange}
         onAdjustCredits={handleAdjustCredits}
-        onByokCountingChange={handleByokCountingChange}
       />
     </div>
   );

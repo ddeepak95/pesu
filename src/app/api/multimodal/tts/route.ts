@@ -1,3 +1,4 @@
+import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { NextRequest, NextResponse } from "next/server";
 import { getCatalogEntry } from "@/lib/konvo-voice/sessionCatalog";
 import { sseEvent, sseHeaders } from "@/lib/konvo-voice/sse";
@@ -160,6 +161,8 @@ export async function POST(request: NextRequest) {
       return new Response(readable, { headers: sseHeaders() });
     });
   } catch (error) {
+    const denied = aiAccessDisabledResponse(error) ?? catalogNotConfiguredResponse(error);
+    if (denied) return NextResponse.json(denied.body, { status: denied.status });
     console.error("[multimodal/tts]", error);
     return NextResponse.json(
       {

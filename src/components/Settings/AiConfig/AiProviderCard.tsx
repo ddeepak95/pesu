@@ -18,20 +18,15 @@ import type {
   ProviderCatalogEntry,
 } from "@/lib/ai/catalog/types";
 
-/**
- * What a class provider actually resolves to when it defers to the
- * institution: the institution's own key (BYOK), the platform's credit-
- * metered key, or nothing (provider not set up anywhere above).
- */
-export type InstitutionDefaultSource = "platform" | "institution" | "none";
+export type InstitutionDefaultSource = "platform" | "none";
 
 interface AiProviderCardProps {
   provider: ProviderCatalogEntry;
   scope: AiSettingsScope;
   activation: ProviderActivationState;
-  /** Whether this institution may fall back to the platform's key. Class scope is unaffected. */
+  /** Whether the institution has access to platform AI credits. */
   allowUsePlatformDefaults?: boolean;
-  /** Whether this class may fall back to the institution's key (the class's AI-access toggle). Institution scope is unaffected. */
+  /** Whether this class may fall back to institution AI credits (the class's AI-access toggle). Institution scope is unaffected. */
   allowUseInstitutionDefault?: boolean;
   /** Class scope only — what "Institution Default" resolves to for this provider (drives the helper text under the dropdown). */
   institutionDefaultSource?: InstitutionDefaultSource;
@@ -42,7 +37,7 @@ interface AiProviderCardProps {
   onUsePlatformChange: (usePlatform: boolean) => void;
 }
 
-type ProviderMode = "off" | "credits" | "own_key";
+type ProviderMode = "off" | "credits" | "platform_key";
 
 export default function AiProviderCard({
   provider,
@@ -60,31 +55,32 @@ export default function AiProviderCard({
 
   const canUseCredits =
     scope === "class"
-      ? allowUseInstitutionDefault
+      ? allowUsePlatformDefaults && allowUseInstitutionDefault
       : scope === "institution" && allowUsePlatformDefaults;
   const usingParent = canUseCredits && activation.usePlatformDefault;
-  const isActive = activation.isActive && !usingParent;
+  const isActive = scope === "platform" && activation.isActive;
 
   const derivedMode: ProviderMode = usingParent
     ? "credits"
     : isActive
-      ? "own_key"
+      ? "platform_key"
       : "off";
-  const [keyEntryMode, setKeyEntryMode] = useState(derivedMode === "own_key");
-  const mode: ProviderMode = keyEntryMode ? "own_key" : derivedMode;
+  const [keyEntryMode, setKeyEntryMode] = useState(false);
+  const mode: ProviderMode = scope === "platform" && keyEntryMode ? "platform_key" : derivedMode;
 
   const handleModeChange = (next: ProviderMode) => {
-    if (next === "own_key") {
+    if (next === "platform_key") {
       setKeyEntryMode(true);
       return;
     }
     setKeyEntryMode(false);
+    setDraftKey("");
     if (next === "credits") {
       onUsePlatformChange(true);
       return;
     }
     if (scope === "platform") {
-      onDeactivate();
+      if (isActive) onDeactivate();
     } else {
       onUsePlatformChange(false);
     }
@@ -112,7 +108,7 @@ export default function AiProviderCard({
                 {scope === "class" ? "Institution Default" : "AI Credits"}
               </SelectItem>
             )}
-            <SelectItem value="own_key">BYOK</SelectItem>
+            {scope === "platform" && <SelectItem value="platform_key">Provider API key</SelectItem>}
           </SelectContent>
         </Select>
       </div>
@@ -120,21 +116,18 @@ export default function AiProviderCard({
       {scope === "class" && mode === "credits" && institutionDefaultSource && (
         <p className="text-xs text-muted-foreground">
           {institutionDefaultSource === "platform" && "Uses AI credits."}
-          {institutionDefaultSource === "institution" &&
-            `Uses the institution's own ${provider.label} key (BYOK).`}
           {institutionDefaultSource === "none" &&
             "The institution hasn't set up this provider yet."}
         </p>
       )}
 
-      {scope === "class" && !allowUseInstitutionDefault && (
+      {scope === "class" && !canUseCredits && (
         <p className="text-xs text-muted-foreground">
-          Institution AI access is off for this class — set your own{" "}
-          {provider.label} key below to use this provider.
+          Institution AI access is off for this class.
         </p>
       )}
 
-      {mode === "own_key" && (
+      {mode === "platform_key" && (
         <div className="space-y-2">
           <Label htmlFor={`key-${provider.id}`}>{provider.activationLabel}</Label>
           <Input
@@ -161,6 +154,7 @@ export default function AiProviderCard({
               disabled={!draftKey.trim() || provider.comingSoon || !canEdit}
               onClick={() => {
                 onActivate(draftKey);
+                setKeyEntryMode(false);
                 setDraftKey("");
               }}
             >

@@ -223,13 +223,8 @@ export async function activateCatalogProviderAction(input: {
   try {
     const { user, supabase } = await verifySession();
     const scopeId = normalizeCatalogScopeId(input.scope, input.scopeId);
-    const ctx = await assertCatalogEditAccess({
-      supabase,
-      userId: user.id,
-      scope: input.scope,
-      scopeId,
-      section: "providers",
-    });
+    if (input.scope !== "platform") return fail("Provider keys are managed at platform scope.");
+    await assertPlatformSuperAdmin(supabase, user.id);
 
     const trimmed = input.apiKey.trim();
     if (!trimmed) {
@@ -247,11 +242,7 @@ export async function activateCatalogProviderAction(input: {
       updatedBy: user.id,
     });
 
-    await afterCatalogMutation({
-      scope: input.scope,
-      institutionId: ctx.institutionId,
-      classDbId: input.scope === "class" ? scopeId : undefined,
-    });
+    await afterCatalogMutation({ scope: "platform" });
     return ok();
   } catch (err) {
     return fail((err as Error).message);
@@ -356,13 +347,6 @@ export async function setCatalogUsePlatformProviderAction(input: {
       keyHint: null,
       updatedBy: user.id,
     });
-
-    await clearFunctionBindingsForProvider(
-      supabase,
-      input.scope,
-      scopeId,
-      input.providerId,
-    );
 
     await afterCatalogMutation({
       scope: input.scope,

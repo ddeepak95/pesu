@@ -31,13 +31,6 @@ export function aiAccessDisabledResponse(error: unknown) {
   return null;
 }
 
-/**
- * Real-time kill switch for platform-keyed AI calls — checked at every
- * gateway handle resolution (resolveMeteredModel / resolveMeteredSpeech),
- * not just at provider-activation config time. Only relevant when the call
- * is actually spending platform credits (keyOwner === 'platform'); an
- * institution's own BYOK key isn't gated by "allow platform credits".
- */
 export async function assertPlatformAiAccessAllowed(institutionId: string): Promise<void> {
   const service = createServiceRoleClient();
   const institutionPolicy = await getInstitutionAiPolicy(service, institutionId);
@@ -48,13 +41,6 @@ export async function assertPlatformAiAccessAllowed(institutionId: string): Prom
   }
 }
 
-/**
- * Real-time kill switch for a class inheriting the institution's AI setup —
- * whether that's the institution's platform credits or the institution's own
- * BYOK key. Checked whenever the resolved keySource isn't 'class' (i.e. the
- * class hasn't configured its own key); a class's own key is never gated by
- * this, since it doesn't depend on the institution at all.
- */
 export async function assertClassAiAccessAllowed(classDbId: string): Promise<void> {
   const service = createServiceRoleClient();
   const classAccessEnabled = await getClassAiAccessEnabled(service, classDbId);

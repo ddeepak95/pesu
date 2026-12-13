@@ -87,7 +87,7 @@ export function resolveGoogleModelId(
   return fallback;
 }
 
-/** Normalize stored provider to a supported BYOK provider (google only for now). */
+/** Normalize stored provider to a supported provider (google only for now). */
 export function resolveAiProvider(
   raw: string | null | undefined,
 ): AiProvider {
