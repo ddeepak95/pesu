@@ -34,7 +34,7 @@ import { supportedLanguages } from "@/utils/supportedLanguages";
 
 // Sentinel for the "None" choice in the support-language selector. Maps to an
 // empty support language downstream, which turns off all language-support
-// features (the lightbulb help button, the support directive, support-language
+// features (the support directive and support-language
 // feedback) while keeping the option visible in the dropdown.
 const SUPPORT_LANGUAGE_NONE = "__none__";
 
@@ -639,13 +639,7 @@ export function AssessmentShell({
                       <div className="flex items-center gap-2">
                         <div className="flex items-center gap-1 text-sm text-muted-foreground">
                           <span>Support language:</span>
-                          <InfoTooltip
-                            text={
-                              activityType === "speaking_practice"
-                                ? "Your native or support language. Tap the lightbulb (💡) to get a suggested response in the learning language, with a translation below."
-                                : "An extra language the tutor can re-explain a point in when you tap the lightbulb (💡) help button. Technical terms stay in the primary language."
-                            }
-                          />
+                          <InfoTooltip text="Choose a second language the tutor can use to help explain a point." />
                         </div>
                         <SearchableSelect
                           value={supportLanguage}

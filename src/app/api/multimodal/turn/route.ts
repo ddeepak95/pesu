@@ -556,6 +556,7 @@ export async function POST(request: NextRequest) {
           if (!trimmed && !continueGeneration) return;
 
           const synthInput = {
+            signal: abortSignal,
             text: trimmed,
             language,
             voice,

@@ -337,7 +337,44 @@ RATE_CARD_VERSIONS.v4 = {
       cached_input_token: { usdPerUnit: 0.01 / 1_000_000 },
     } }]] : [[id, entry]])),
 };
-export const CURRENT_RATE_VERSION = "v4";
+// Standard Gemini speech pricing: https://aistudio.google.com/docs/pricing
+function geminiTtsRates(inputPerMillion: number, outputPerMillion: number): CatalogModelRateCard {
+  return { rates: {
+    input_token: { usdPerUnit: inputPerMillion / 1_000_000 },
+    output_token: { usdPerUnit: outputPerMillion / 1_000_000 },
+  } };
+}
+
+RATE_CARD_VERSIONS.v5 = {
+  effectiveDate: "2026-12-13",
+  notes: "Add Gemini transcription and introductory synthesis rates.",
+  creditsPerUsd: RATE_CARD_VERSIONS.v4.creditsPerUsd,
+  entries: {
+    "gemini-transcribe-1": { rates: {
+      audio_input_token: { usdPerUnit: 1.25 / 1_000_000 },
+      output_token: { usdPerUnit: 7.5 / 1_000_000 },
+      audio_second: { usdPerUnit: 0.0032 / 60 },
+    } },
+    "gemini-3.8-flash-lite-tts": geminiTtsRates(0.5, 6),
+    "gemini-3.8-flash-tts": geminiTtsRates(0.5, 9),
+    ...RATE_CARD_VERSIONS.v4.entries,
+  },
+};
+
+RATE_CARD_VERSIONS.v6 = {
+  effectiveDate: "2027-01-01",
+  notes: "Apply standard Gemini TTS rates after introductory pricing ends.",
+  creditsPerUsd: RATE_CARD_VERSIONS.v5.creditsPerUsd,
+  entries: {
+    ...RATE_CARD_VERSIONS.v5.entries,
+    "gemini-3.8-flash-lite-tts": geminiTtsRates(1, 12),
+    "gemini-3.8-flash-tts": geminiTtsRates(1, 18),
+  },
+};
+
+export function currentRateVersion(at = Date.now()): string {
+  return at >= Date.UTC(2027, 0, 1) ? "v6" : "v5";
+}
 
 function getVersion(rateVersion: string): RateCardVersion | null {
   return RATE_CARD_VERSIONS[rateVersion] ?? null;
@@ -345,12 +382,12 @@ function getVersion(rateVersion: string): RateCardVersion | null {
 
 export function getRateCardEntry(
   catalogModelId: string,
-  rateVersion: string = CURRENT_RATE_VERSION,
+  rateVersion: string = currentRateVersion(),
 ): CatalogModelRateCard | null {
   return getVersion(rateVersion)?.entries[catalogModelId] ?? null;
 }
 
-export function getCreditsPerUsd(rateVersion: string = CURRENT_RATE_VERSION): number | null {
+export function getCreditsPerUsd(rateVersion: string = currentRateVersion()): number | null {
   return getVersion(rateVersion)?.creditsPerUsd ?? null;
 }
 
@@ -365,7 +402,7 @@ export function getCreditsPerUsd(rateVersion: string = CURRENT_RATE_VERSION): nu
 export function resolveRate(
   catalogModelId: string,
   metric: RateMetric,
-  rateVersion: string = CURRENT_RATE_VERSION,
+  rateVersion: string = currentRateVersion(),
 ): RateEntry | null {
   const entry = getVersion(rateVersion)?.entries[catalogModelId];
   if (!entry || entry.unpriced || !entry.rates) return null;
@@ -378,7 +415,7 @@ export function resolveRate(
 
 export function isUnpricedModel(
   catalogModelId: string,
-  rateVersion: string = CURRENT_RATE_VERSION,
+  rateVersion: string = currentRateVersion(),
 ): boolean {
   return getVersion(rateVersion)?.entries[catalogModelId]?.unpriced === true;
 }
@@ -394,10 +431,11 @@ export function isUnpricedModel(
  * layout as models are added.
  */
 export function assertRateCardComplete(): void {
-  const version = getVersion(CURRENT_RATE_VERSION);
+  const versionId = currentRateVersion();
+  const version = getVersion(versionId);
   if (!version) {
     throw new Error(
-      `AI usage metering: CURRENT_RATE_VERSION "${CURRENT_RATE_VERSION}" has no entry in ` +
+      `AI usage metering: CURRENT_RATE_VERSION "${versionId}" has no entry in ` +
         `RATE_CARD_VERSIONS (src/lib/ai/metering/rates.ts).`,
     );
   }
@@ -411,7 +449,7 @@ export function assertRateCardComplete(): void {
     if (seenProviders.has(providerId)) {
       throw new Error(
         `AI usage metering: provider "${providerId}" entries are split across non-contiguous ` +
-          `positions in RATE_CARD_VERSIONS.${CURRENT_RATE_VERSION}.entries ` +
+          `positions in RATE_CARD_VERSIONS.${versionId}.entries ` +
           `(src/lib/ai/metering/rates.ts) — group all of a provider's models together so the ` +
           `rate card stays easy to scan against CATALOG_PROVIDERS (src/lib/ai/catalog/data.ts).`,
       );
@@ -426,7 +464,7 @@ export function assertRateCardComplete(): void {
     if (!entry) {
       throw new Error(
         `AI usage metering: available catalog model "${model.id}" has no rate-card entry ` +
-          `in RATE_CARD_VERSIONS.${CURRENT_RATE_VERSION} (src/lib/ai/metering/rates.ts). ` +
+          `in RATE_CARD_VERSIONS.${versionId} (src/lib/ai/metering/rates.ts). ` +
           `Add real rates, or { unpriced: true } if this is intentional ` +
           `(see dev-docs/ai-usage-metering-plan.md §4.4, §7.3).`,
       );

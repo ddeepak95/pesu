@@ -43,10 +43,28 @@ const SARVAM_BULBUL_V3_VOICES: Readonly<Record<LocaleTag, string>> = {
  * here without touching `konvoLocaleCapabilities.ts`.
  */
 
+// Google Transcribe accepts regional BCP-47 hints. The app stores Odia as "od".
+export const GEMINI_TRANSCRIBE_LANGUAGE_CODES: Readonly<Record<string, string>> = {
+  ar: "ar-EG", bn: "bn-IN", zh: "cmn-Hans-CN", cs: "cs-CZ", da: "da-DK",
+  nl: "nl-NL", od: "or-IN", en: "en-US", "en-IN": "en-IN", fr: "fr-FR",
+  gu: "gu-IN", de: "de-DE", el: "el-GR", he: "he-IL", hi: "hi-IN",
+  id: "id-ID", it: "it-IT", kn: "kn-IN", ja: "ja-JP", ko: "ko-KR",
+  ml: "ml-IN", mr: "mr-IN", pa: "pa-IN", pt: "pt-BR", ru: "ru-RU",
+  es: "es-419", ta: "ta-IN", te: "te-IN", th: "th-TH", tr: "tr-TR",
+  uk: "uk-UA", vi: "vi-VN",
+};
+
+const GEMINI_FLASH_LITE_VOICES = Object.fromEntries([
+  "ar", "bn", "zh", "cs", "da", "nl", "od", "en", "en-IN", "fr", "gu",
+  "de", "el", "he", "hi", "id", "it", "kn", "ja", "ko", "ml", "mr",
+  "pa", "pt", "ru", "es", "ta", "te", "tr", "vi",
+].map((locale) => [locale, "Kore"]));
+
 /** Locales an STT model can transcribe. */
 export const KONVO_STT_MODEL_LOCALES: Readonly<
   Record<string, ReadonlySet<LocaleTag>>
 > = {
+  "gemini-transcribe-1": new Set(Object.keys(GEMINI_TRANSCRIBE_LANGUAGE_CODES)),
   // OpenAI Whisper-quality language list.
   // @see https://developers.openai.com/api/docs/guides/speech-to-text#supported-languages
   "openai-gpt-4o-mini-transcribe": new Set<LocaleTag>([
@@ -73,6 +91,8 @@ export const KONVO_STT_MODEL_LOCALES: Readonly<
 export const KONVO_TTS_MODEL_VOICES: Readonly<
   Record<string, Readonly<Record<LocaleTag, string>>>
 > = {
+  "gemini-3.8-flash-lite-tts": GEMINI_FLASH_LITE_VOICES,
+  "gemini-3.8-flash-tts": { ...GEMINI_FLASH_LITE_VOICES, th: "Kore" },
   // OpenAI gpt-4o-mini-tts (Whisper-quality language coverage).
   "openai-gpt-4o-mini-tts": {
     ar: "alloy",

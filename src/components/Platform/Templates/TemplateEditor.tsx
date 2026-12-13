@@ -7,7 +7,6 @@ import {
   ClipboardCheck,
   Eye,
   IdCard,
-  Lightbulb,
   MessageSquare,
   Settings,
   Sparkles,
@@ -715,35 +714,6 @@ export function TemplateEditor({
                   </div>
                 );
               })}
-            </div>
-            <div className="flex items-center justify-between gap-4 pt-1">
-              <span className="flex items-center gap-1.5 text-xs">
-                <Label className="flex items-center gap-1.5 text-xs">
-                  <Lightbulb className="h-3.5 w-3.5" /> Bulb-button action
-                </Label>
-                <InfoTooltip text="What the learner's bulb button triggers (e.g. Speaking Practice fires a suggested response)." />
-              </span>
-              <Select
-                value={def.bulbAction}
-                onValueChange={(v) =>
-                  patchDef({
-                    bulbAction: v as TemplateDefinition["bulbAction"],
-                  })
-                }
-                disabled={readOnly}
-              >
-                <SelectTrigger className={`sm:w-96 ${readOnlyControl ?? ""}`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {listImplementedActions().map((action) => (
-                    <SelectItem key={action.kind} value={action.kind}>
-                      {action.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
           </Subsection>
 

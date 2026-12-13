@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Lightbulb, Loader2, Play } from "lucide-react";
+import { Loader2, Play } from "lucide-react";
 import type { TransliterationResult } from "@/lib/ai/schemas/transliteration";
 import { useInterpolatedPrompts } from "@/hooks/useInterpolatedPrompts";
 import { useMicrophonePermission } from "@/hooks/useMicrophonePermission";
@@ -9,7 +9,6 @@ import { useMultimodalSpeechModels } from "@/hooks/swr/useMultimodalSpeechModels
 import { useInteractionSupportByAssignment } from "@/hooks/swr/useAudioInputSupport";
 import { Button } from "@/components/ui/button";
 import { InfoBanner } from "@/components/ui/info-banner";
-import { getLocaleRegistryMap } from "@/lib/locales/registry";
 import { showErrorToast, showWarningToast } from "@/lib/toast";
 import { EvaluatingIndicator } from "@/components/Shared/EvaluatingIndicator";
 import { DEFAULT_KONVO_SESSION_CONFIG } from "@/components/Shared/KonvoVoice/defaultSessionConfig";
@@ -35,10 +34,8 @@ import type {
 } from "@/lib/multimodal/actions/types";
 import type { ActionInput } from "@/lib/multimodal/actions/schema";
 import {
-  type ActionDefinition,
   getActionDefinition,
   resolveAutoActions,
-  resolveBulbAction,
 } from "@/lib/multimodal/actions/registry";
 import { useEndConversationFinish } from "./useEndConversationFinish";
 import type { AssessmentInputProps } from "./types";
@@ -75,8 +72,6 @@ interface ChatMessage {
 }
 
 interface RunTurnOpts {
-  availableActionsOverride?: ActionKind[];
-  noSpeech?: boolean;
   /** Direct-audio-input mode: the learner's raw utterance, sent inline instead of transcribed text. */
   latestUserAudio?: { base64: string; mimeType: string };
   /**
@@ -996,14 +991,12 @@ export function MultimodalInputArea({
               ? { latestUserTranscriptInvocationId: opts.latestUserTranscriptMeta.invocationId }
               : {}),
             availableActions: (() => {
-              if (opts?.availableActionsOverride) return opts.availableActionsOverride;
               const auto = resolveAutoActions(activityDefinitionSnapshot, activityType);
               const configured = botPromptConfig?.multimodal_actions?.availableActions ?? [];
               return [...auto, ...configured.filter((k) => !auto.includes(k))];
             })(),
             endConversationConfig:
               botPromptConfig?.multimodal_actions?.endConversation,
-            ...(opts?.noSpeech ? { noSpeech: true } : {}),
             speechMode,
           }),
           signal: controller.signal,
@@ -1542,132 +1535,6 @@ export function MultimodalInputArea({
       isThinking,
       isSpeaking,
       isTranscribing,
-      playback,
-      commitAssistantTurnToMessages,
-      releaseAssistantTurnUi,
-      runAssistantTurn,
-    ],
-  );
-
-  const handleLanguageSupport = React.useCallback(async () => {
-    // Same gating as the mic: don't fire while transcribing or while the bot
-    // is mid-thought before any speech.
-    if (
-      isTranscribing ||
-      (isThinking && !isSpeaking) ||
-      !supportLanguage ||
-      supportLanguage === language
-    ) {
-      return;
-    }
-
-    // Interrupt an in-progress spoken turn so the tutor can re-explain.
-    if (isSpeaking) {
-      botInterruptionRequestedRef.current = true;
-      activeAbortRef.current?.abort();
-      playback.reset();
-      commitAssistantTurnToMessages({
-        force: true,
-        turnId: assistantTurnSeqRef.current,
-      });
-      setMessages((prev) => {
-        const next = prev.filter((m) => m.action?.state !== "loading");
-        messagesRef.current = next;
-        return next;
-      });
-      releaseAssistantTurnUi(assistantTurnSeqRef.current);
-    }
-
-    const label =
-      getLocaleRegistryMap().get(supportLanguage)?.label ?? supportLanguage;
-    // Hidden nudge: an explicit support-language help request injected into the
-    // history so the model replies in the support language this turn (the same
-    // path a verbal request takes). Never rendered or logged — the spoken reply
-    // is the visible result. TTS still renders in the primary voice.
-    const hiddenMessage: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: "student",
-      content: `Please explain that in ${label}.`,
-      hidden: true,
-    };
-    // Finalize any still-streaming assistant bubble (see handleMcqAnswer): a
-    // plain-value setMessages from the ref would otherwise re-clobber the
-    // interrupt's commit and hide the interrupted bubble's play button.
-    const finalized = messagesRef.current
-      .filter((m) => m.action?.state !== "loading")
-      .map((m) =>
-        m.role === "assistant" && m.streaming
-          ? { ...m, streaming: false, content: m.content.trim() || "..." }
-          : m,
-      );
-    const nextHistory = [...finalized, hiddenMessage];
-    setMessages(nextHistory);
-    messagesRef.current = nextHistory;
-
-    await runAssistantTurn(nextHistory);
-  }, [
-    isTranscribing,
-    isThinking,
-    isSpeaking,
-    supportLanguage,
-    language,
-    playback,
-    commitAssistantTurnToMessages,
-    releaseAssistantTurnUi,
-    runAssistantTurn,
-  ]);
-
-  const handleClientTriggeredAction = React.useCallback(
-    async (def: ActionDefinition) => {
-      const trigger = def.clientTrigger;
-      if (!trigger) return;
-      if (isTranscribing || (isThinking && !isSpeaking)) return;
-
-      if (isSpeaking) {
-        botInterruptionRequestedRef.current = true;
-        activeAbortRef.current?.abort();
-        playback.reset();
-        commitAssistantTurnToMessages({
-          force: true,
-          turnId: assistantTurnSeqRef.current,
-        });
-        setMessages((prev) => {
-          const next = prev.filter((m) => m.action?.state !== "loading");
-          messagesRef.current = next;
-          return next;
-        });
-        releaseAssistantTurnUi(assistantTurnSeqRef.current);
-      }
-
-      const hiddenMessage: ChatMessage = {
-        id: crypto.randomUUID(),
-        role: "student",
-        content: trigger.hiddenMessage,
-        hidden: true,
-      };
-      // Finalize any still-streaming assistant bubble (see handleMcqAnswer) so
-      // the plain-value setMessages doesn't re-clobber the interrupt's commit
-      // and hide the interrupted bubble's play button.
-      const finalized = messagesRef.current
-        .filter((m) => m.action?.state !== "loading")
-        .map((m) =>
-          m.role === "assistant" && m.streaming
-            ? { ...m, streaming: false, content: m.content.trim() || "..." }
-            : m,
-        );
-      const nextHistory = [...finalized, hiddenMessage];
-      setMessages(nextHistory);
-      messagesRef.current = nextHistory;
-
-      await runAssistantTurn(nextHistory, {
-        availableActionsOverride: [def.kind],
-        noSpeech: trigger.noSpeech,
-      });
-    },
-    [
-      isTranscribing,
-      isThinking,
-      isSpeaking,
       playback,
       commitAssistantTurnToMessages,
       releaseAssistantTurnUi,
@@ -2319,81 +2186,38 @@ export function MultimodalInputArea({
             </div>
           ) : null}
 
-          <div className="relative">
-            <ContentBox
-              content={null}
-              messages={messages}
-              expandedMessageIds={expandedMessageIds}
-              onToggleExpanded={(messageId) =>
-                setExpandedMessageIds((prev) => ({
-                  ...prev,
-                  [messageId]: !prev[messageId],
-                }))
-              }
-              onMcqAnswer={(messageId, choiceIndex) =>
-                void handleMcqAnswer(messageId, choiceIndex)
-              }
-              transliterationEnabled={transliterationEnabled}
-              transliterations={transliterations}
-              transliterationPending={transliterationPending}
-              onRequestTransliteration={(id) => void handleRequestTransliteration(id)}
-              audioAvailableIds={messageAudioAvailableIds}
-              onReplayAudio={handleReplayAudio}
-              playingMessageId={playingMessageId}
-              ttsConfig={{
-                ttsModelId:
-                  speechModels?.ttsModelId ?? DEFAULT_KONVO_SESSION_CONFIG.ttsModelId,
-                assignmentId,
-                language,
-              }}
-              speechMode={speechMode}
-              onRetryTurn={() => void retryFailedTurn()}
-              onActionRetry={(messageId) => void retryFailedAction(messageId)}
-              retryDisabled={isAssistantTurnActive}
-              retryAttemptCount={turnRetryCount}
-            />
-            {(() => {
-              const bulbDef = resolveBulbAction(
-                activityDefinitionSnapshot,
-                activityType,
-              );
-              if (bulbDef) {
-                return (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="icon"
-                    onClick={() => void handleClientTriggeredAction(bulbDef)}
-                    disabled={isTranscribing || (isThinking && !isSpeaking)}
-                    title={bulbDef.clientTrigger?.bulbTooltip ?? "Get help"}
-                    aria-label={bulbDef.clientTrigger?.bulbTooltip ?? "Get help"}
-                    className="absolute bottom-3 right-3 z-10 h-11 w-11 rounded-full border border-amber-300 bg-amber-50 text-amber-600 shadow-md hover:bg-amber-100 hover:text-amber-700"
-                  >
-                    <Lightbulb className="h-5 w-5" />
-                  </Button>
-                );
-              }
-              return null;
-            })()}
-            {!resolveBulbAction(activityDefinitionSnapshot, activityType) &&
-            supportEnabled ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="icon"
-                onClick={() => void handleLanguageSupport()}
-                disabled={isTranscribing || (isThinking && !isSpeaking)}
-                title={`Explain again in ${
-                  getLocaleRegistryMap().get(supportLanguage ?? "")?.label ??
-                  "your support language"
-                }`}
-                aria-label="Explain again in your support language"
-                className="absolute bottom-3 right-3 z-10 h-11 w-11 rounded-full border border-amber-300 bg-amber-50 text-amber-600 shadow-md hover:bg-amber-100 hover:text-amber-700"
-              >
-                <Lightbulb className="h-5 w-5" />
-              </Button>
-            ) : null}
-          </div>
+          <ContentBox
+            content={null}
+            messages={messages}
+            expandedMessageIds={expandedMessageIds}
+            onToggleExpanded={(messageId) =>
+              setExpandedMessageIds((prev) => ({
+                ...prev,
+                [messageId]: !prev[messageId],
+              }))
+            }
+            onMcqAnswer={(messageId, choiceIndex) =>
+              void handleMcqAnswer(messageId, choiceIndex)
+            }
+            transliterationEnabled={transliterationEnabled}
+            transliterations={transliterations}
+            transliterationPending={transliterationPending}
+            onRequestTransliteration={(id) => void handleRequestTransliteration(id)}
+            audioAvailableIds={messageAudioAvailableIds}
+            onReplayAudio={handleReplayAudio}
+            playingMessageId={playingMessageId}
+            ttsConfig={{
+              ttsModelId:
+                speechModels?.ttsModelId ?? DEFAULT_KONVO_SESSION_CONFIG.ttsModelId,
+              assignmentId,
+              language,
+            }}
+            speechMode={speechMode}
+            onRetryTurn={() => void retryFailedTurn()}
+            onActionRetry={(messageId) => void retryFailedAction(messageId)}
+            retryDisabled={isAssistantTurnActive}
+            retryAttemptCount={turnRetryCount}
+          />
           <div
             ref={botUserCardsRef}
             className="flex flex-col md:flex-row gap-4 shrink-0 min-h-[150px]"

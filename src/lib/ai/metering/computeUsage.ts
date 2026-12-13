@@ -1,4 +1,4 @@
-import { CURRENT_RATE_VERSION, getCreditsPerUsd, resolveRate, type RateMetric } from "@/lib/ai/metering/rates";
+import { currentRateVersion, getCreditsPerUsd, resolveRate, type RateMetric } from "@/lib/ai/metering/rates";
 import type { UsageType } from "@/lib/ai/metering/usageTypes";
 
 /**
@@ -28,6 +28,7 @@ export interface TokenDetails {
   imageInputTokens?: number;
   /** Blended output total minus `reasoningTokens` — what actually bills at the plain `output_token` rate. */
   textOutputTokens?: number;
+  audioOutputTokens?: number;
   reasoningTokens?: number;
 }
 
@@ -188,18 +189,13 @@ function contributionsForUsage(usageType: UsageType, raw: RawUsageMetrics): Metr
   }
 
   if (usageType === "text_to_speech") {
-    // Mutually exclusive, not additive: `character` and `audio_output_second`
-    // are alternative billing metrics a provider might use, not two
-    // simultaneously-billed dimensions — e.g. Cartesia bills per character
-    // only, but its streaming sessions report L16 audio duration too
-    // (computeAudioOutputMs), so both raw metrics are routinely non-zero on
-    // the same row. Contributing both would double-bill any model priced on
-    // both, and flags a false missingRate whenever only one is actually
-    // priced (as with cartesia-sonic-3-5, which has no audio_output_second
-    // rate because it doesn't need one). `character` wins when present since
-    // every current provider prices by it; audio_output_second is the
-    // fallback for a hypothetical duration-only-billed provider.
-    if (raw.characters) {
+    // Gemini bills text input and audio output tokens. Other providers use
+    // character or duration pricing even when both measurements are available.
+    if (raw.tokenDetails?.audioOutputTokens != null || raw.tokenDetails?.textInputTokens != null) {
+      const { textInputTokens, audioOutputTokens } = raw.tokenDetails;
+      if (textInputTokens) contributions.push({ metric: "input_token", units: textInputTokens });
+      if (audioOutputTokens) contributions.push({ metric: "output_token", units: audioOutputTokens });
+    } else if (raw.characters) {
       contributions.push({ metric: "character", units: raw.characters });
     } else if (raw.audioOutputSeconds) {
       contributions.push({ metric: "audio_output_second", units: raw.audioOutputSeconds });
@@ -244,7 +240,7 @@ export function computeUsage(input: {
   /** Defaults to the current rate version; pass a historical version to reproduce an old row's pricing (§4.4 rule 4). */
   rateVersion?: string;
 }): ComputedUsage {
-  const rateVersion = input.rateVersion ?? CURRENT_RATE_VERSION;
+  const rateVersion = input.rateVersion ?? currentRateVersion();
   const contributions = contributionsForUsage(input.usageType, input.metrics);
   if (contributions.length === 0) {
     const missingRate = NON_TOKEN_METRIC_USAGE_TYPES.has(input.usageType);

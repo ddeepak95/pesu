@@ -111,14 +111,16 @@ export async function POST(request: NextRequest) {
           try {
             const safeIndex = typeof index === "number" && index >= 0 ? index : 0;
             const trimmed = (text ?? "").trim();
+            const useGeminiWav = ttsEntry.providerId === "google";
             enqueue({
               type: "speech_start",
               index: safeIndex,
-              mimeType: ttsClient.streamFormat.mimeType,
+              mimeType: useGeminiWav ? "audio/wav" : ttsClient.streamFormat.mimeType,
               sampleRate: ttsClient.streamFormat.sampleRate,
             });
 
             const synthInput = {
+              signal: request.signal,
               text: trimmed,
               contextId,
               continueGeneration,
@@ -128,7 +130,7 @@ export async function POST(request: NextRequest) {
 
             if (!trimmed && continueGeneration === false) {
               // Final continuation close signal with no additional transcript content.
-            } else if (ttsClient.synthesizeStream) {
+            } else if (!useGeminiWav && ttsClient.synthesizeStream) {
               for await (const chunk of ttsClient.synthesizeStream(synthInput)) {
                 enqueue({
                   type: "speech_chunk",

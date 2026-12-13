@@ -42,7 +42,7 @@ export interface AssessmentInputProps {
   botPromptConfig?: BotPromptConfig;
   /**
    * Multimodal only: the learner-selected (or teacher-locked) support language
-   * the bulb button uses for re-explanations. Chosen alongside the main
+   * the tutor can use for explanations. Chosen alongside the main
    * language before the activity starts.
    */
   supportLanguage?: string;
@@ -58,10 +58,8 @@ export interface AssessmentInputProps {
   /** Activity type for prompt defaults (learning / assessment / speaking practice). */
   activityType?: import("@/lib/activityTypes/types").ActivityTypeKind;
   /**
-   * The assignment's self-contained definition snapshot. Drives the inverted
-   * action↔type wiring (autoActions / bulbAction) at runtime — read via
-   * `resolveAutoActions` / `resolveBulbAction`, which fall back to the built-in
-   * `activityType` for legacy assignments that predate the snapshot.
+   * The assignment's definition snapshot supplies automatic actions. Legacy
+   * assignments fall back to the built-in activity type.
    */
   activityDefinitionSnapshot?:
     | import("@/lib/activityTypes/templates").TemplateDefinition

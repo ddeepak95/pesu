@@ -1,4 +1,6 @@
-export type SpeechProviderId = "openai" | "cartesia" | "sarvam";
+import type { ProviderId } from "@/lib/ai/catalog/types";
+
+export type SpeechProviderId = ProviderId;
 
 export interface TranscribeInput {
   audio: Buffer;
@@ -40,6 +42,8 @@ export interface SttProvider {
 }
 
 export interface SynthesizeInput {
+  signal?: AbortSignal;
+  onUsage?: (usage: SpeechUsage) => void;
   text: string;
   voice?: string;
   language?: string;

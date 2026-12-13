@@ -22,6 +22,7 @@ import { withRetry } from "@/lib/ai/retry";
 import { resolveCreditContext } from "@/lib/ai/metering/quota";
 import { AiNotConfiguredError } from "@/lib/ai/credentials/resolve";
 import type {
+  SpeechUsage,
   SttProvider,
   SynthesizeInput,
   SynthesizeResult,
@@ -134,7 +135,7 @@ class MeteredSttClientImpl implements MeteredSttClient {
       if (invocationId) {
         const usage = result.usage;
         const audioMs = usage?.audioMs ?? input.fallbackAudioMs ?? null;
-        const metricSource = usage?.audioMs != null ? usage.source : audioMs != null ? "estimated" : null;
+        const metricSource = usage?.providerTokens?.audio != null ? "provider" : usage?.audioMs != null ? usage.source : audioMs != null ? "estimated" : null;
         await completeAiInvocation(
           invocationId,
           {
@@ -145,6 +146,10 @@ class MeteredSttClientImpl implements MeteredSttClient {
             // Token-billed providers (OpenAI) report exact billed tokens —
             // computeUsage prices off these in preference to audioMs/audioSeconds
             // when present (see contributionsForUsage's speech_to_text branch).
+            tokenDetails: usage?.providerTokens ? {
+              audioInputTokens: usage.providerTokens.audio,
+              textOutputTokens: usage.providerTokens.output,
+            } : null,
             sttAudioInputTokens: usage?.providerTokens?.audio ?? null,
             sttOutputTokens: usage?.providerTokens?.output ?? null,
           },
@@ -159,6 +164,18 @@ class MeteredSttClientImpl implements MeteredSttClient {
       throw err;
     }
   }
+}
+
+function ttsUsageFields(usage?: SpeechUsage) {
+  if (!usage?.providerTokens) return {};
+  return {
+    tokenDetails: {
+      textInputTokens: usage.providerTokens.input,
+      audioOutputTokens: usage.providerTokens.output,
+    },
+    providerRequestId: usage.providerRequestId,
+    metricSource: "provider" as const,
+  };
 }
 
 class MeteredTtsClientImpl implements MeteredTtsClient {
@@ -202,8 +219,10 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
     });
 
     try {
+      let usage: SpeechUsage | undefined;
       const result = await this.provider.synthesize({
         ...input,
+        onUsage: (value) => { usage = value; },
         apiModelId: this.apiModelId,
         providerApiKey: this.apiKey ?? undefined,
       });
@@ -221,6 +240,7 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
             characters,
             audioOutputMs,
             metricSource: "measured",
+            ...ttsUsageFields(usage),
           },
           startedAtMs,
         );
@@ -248,9 +268,12 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
     });
 
     let bytes = 0;
+    let usage: SpeechUsage | undefined;
+    let finalized = false;
     try {
       for await (const chunk of fn({
         ...input,
+        onUsage: (value) => { usage = value; },
         apiModelId: this.apiModelId,
         providerApiKey: this.apiKey ?? undefined,
       })) {
@@ -261,15 +284,19 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
         const audioOutputMs = computeAudioOutputMs(bytes, this.streamFormat.sampleRate, this.streamFormat.mimeType);
         await completeAiInvocation(
           invocationId,
-          { sdkResponse: { bytes }, characters, audioOutputMs, metricSource: "measured" },
+          { sdkResponse: { bytes }, characters, audioOutputMs, metricSource: "measured", ...ttsUsageFields(usage) },
           startedAtMs,
         );
       }
+      finalized = true;
     } catch (err) {
-      if (invocationId) {
-        await failAiInvocation(invocationId, err, startedAtMs);
-      }
+      finalized = true;
+      if (invocationId) await failAiInvocation(invocationId, err, startedAtMs);
       throw err;
+    } finally {
+      if (!finalized && invocationId) {
+        await failAiInvocation(invocationId, new Error("Speech stream interrupted"), startedAtMs);
+      }
     }
   }
 

@@ -9,7 +9,7 @@ import {
   usageTypeHasTokenMetrics,
   type TokenDetails,
 } from "@/lib/ai/metering/computeUsage";
-import { CURRENT_RATE_VERSION } from "@/lib/ai/metering/rates";
+import { currentRateVersion } from "@/lib/ai/metering/rates";
 import type { UsageType } from "@/lib/ai/metering/usageTypes";
 import { logAppEvent, resolveInstitutionId } from "@/lib/logging/appLog";
 import { createServiceRoleClient } from "@/lib/supabase-server";
@@ -468,10 +468,12 @@ export async function completeAiInvocation(
   const storedTokenDetails: TokenDetails | null =
     Object.keys(disaggregatedTokenDetails).length > 0 ? disaggregatedTokenDetails : tokenDetails;
 
+  const rateVersion = currentRateVersion(startedRow?.started_at ? Date.parse(startedRow.started_at) : startedAtMs);
   const computed = catalogModelId
     ? computeUsage({
         catalogModelId,
         usageType,
+        rateVersion,
         metrics: {
           inputTokens: usage?.promptTokens ?? null,
           outputTokens: usage?.completionTokens ?? null,
@@ -488,7 +490,7 @@ export async function completeAiInvocation(
     : {
         costUsd: null,
         credits: null,
-        rateVersion: CURRENT_RATE_VERSION,
+        rateVersion,
         missingRate: true,
         nativeCostUnits: null,
         nativeUnit: null,
