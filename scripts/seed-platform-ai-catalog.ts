@@ -1,164 +1,87 @@
-/**
- * Seeds platform-scoped AI catalog rows for local dev (provider key + text bindings).
- * Run after `supabase db reset` when GEMINI_API_KEY and AI_CREDENTIALS_ENCRYPTION_KEY
- * are set in `.env.local`.
- */
-import { createCipheriv, randomBytes } from "crypto";
-import { createClient } from "@supabase/supabase-js";
-import { existsSync, readFileSync } from "fs";
-import { resolve } from "path";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { PLATFORM_SCOPE_ID } from "../src/lib/ai/credentials/constants";
+import { decryptApiKey, encryptApiKey, keyHintFromPlaintext } from "../src/lib/ai/credentials/crypto";
+import { createDefaultReasoningForModel, getModelEntry } from "../src/lib/ai/catalog/helpers";
+import { GEMINI_LIVE_MODEL } from "../src/lib/multimodal/conversationMode";
 
-import { TEXT_CAPABILITY_KEY } from "../src/lib/ai/capabilities/registry";
-import { subFunctionBindingKey } from "../src/lib/ai/catalog/helpers";
+const scope = { scope: "platform", scope_id: PLATFORM_SCOPE_ID };
+const admin = "00000000-0000-0000-0000-000000000010";
 
-const PLATFORM_SCOPE_ID = "00000000-0000-4000-8000-000000000001";
+export const defaults = {
+  text: "gemini-3.8-flash",
+  speech_to_text: "gemini-transcribe-1",
+  text_to_speech: "gemini-3.8-flash-lite-tts",
+  realtime_dialogue: GEMINI_LIVE_MODEL,
+};
 
-const SEED_ADMIN_USER_ID = "00000000-0000-0000-0000-000000000010";
-const GOOGLE_MODEL_ID = "gemini-3-flash-preview";
-
-function loadEnvLocal(): void {
-  const path = resolve(process.cwd(), ".env.local");
-  if (!existsSync(path)) return;
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    let value = trimmed.slice(eq + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    if (process.env[key] === undefined) {
-      process.env[key] = value;
-    }
-  }
-}
-
-function encryptApiKey(plaintext: string): string {
-  const raw = process.env.AI_CREDENTIALS_ENCRYPTION_KEY;
-  if (!raw) {
-    throw new Error("AI_CREDENTIALS_ENCRYPTION_KEY is not set");
-  }
-  const key = Buffer.from(raw, "base64");
-  if (key.length !== 32) {
-    throw new Error(
-      "AI_CREDENTIALS_ENCRYPTION_KEY must be 32 bytes (base64-encoded)",
-    );
-  }
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([
-    cipher.update(plaintext, "utf8"),
-    cipher.final(),
-  ]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([iv, tag, encrypted]).toString("base64");
-}
-
-function keyHintFromPlaintext(apiKey: string): string {
-  const trimmed = apiKey.trim();
-  return trimmed.length < 4 ? "****" : trimmed.slice(-4);
-}
-
-function getGoogleApiKey(): string {
-  const key =
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
-    process.env.GEMINI_API_KEY?.trim() ||
-    "";
-  if (!key) {
-    throw new Error(
-      "Set GOOGLE_GENERATIVE_AI_API_KEY or GEMINI_API_KEY in .env.local",
-    );
-  }
-  return key;
-}
-
-function getSupabaseServiceClient() {
-  const url =
-    process.env.NEXT_PUBLIC_SUPABASE_LOCAL_URL?.trim() ||
-    "http://127.0.0.1:54321";
-  const serviceKey = process.env.SUPABASE_LOCAL_SERVICE_ROLE_KEY?.trim();
-  if (!serviceKey) {
-    throw new Error("Set SUPABASE_LOCAL_SERVICE_ROLE_KEY in .env.local");
-  }
-  if (!process.env.AI_CREDENTIALS_ENCRYPTION_KEY?.trim()) {
-    throw new Error("Set AI_CREDENTIALS_ENCRYPTION_KEY in .env.local");
-  }
-  return createClient(url, serviceKey);
-}
-
-async function main() {
-  loadEnvLocal();
-  const apiKey = getGoogleApiKey();
-  const supabase = getSupabaseServiceClient();
-  const now = new Date().toISOString();
-  const encrypted = encryptApiKey(apiKey);
-  const keyHint = keyHintFromPlaintext(apiKey);
-
-  const { error: providerError } = await supabase
-    .from("ai_provider_activations")
-    .upsert(
-      {
-        scope: "platform",
-        scope_id: PLATFORM_SCOPE_ID,
-        provider_id: "google",
-        use_platform_default: false,
-        is_active: true,
-        encrypted_api_key: encrypted,
-        key_hint: keyHint,
-        updated_by: SEED_ADMIN_USER_ID,
-        updated_at: now,
-      },
-      { onConflict: "scope,scope_id,provider_id" },
-    );
-  if (providerError) throw providerError;
-
-  const reasoning = {
-    kind: "google",
-    availableLevels: ["minimal", "low", "medium", "high"],
-    thinkingLevel: "minimal",
+export function providerKeys(env: Record<string, string | undefined>) {
+  return {
+    google: env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || env.GEMINI_API_KEY?.trim(),
+    openai: env.OPENAI_API_KEY?.trim(),
+    cartesia: env.CARTESIA_API_KEY?.trim(),
+    sarvam: env.SARVAM_API_KEY?.trim(),
   };
-
-  const bindings = [
-    {
-      binding_key: TEXT_CAPABILITY_KEY,
-      provider_id: "google",
-      model_id: GOOGLE_MODEL_ID,
-    },
-    {
-      binding_key: subFunctionBindingKey(TEXT_CAPABILITY_KEY, "rubric_generation"),
-      provider_id: "google",
-      model_id: GOOGLE_MODEL_ID,
-    },
-  ];
-
-  for (const binding of bindings) {
-    const { error } = await supabase.from("ai_function_bindings").upsert(
-      {
-        scope: "platform",
-        scope_id: PLATFORM_SCOPE_ID,
-        binding_key: binding.binding_key,
-        provider_id: binding.provider_id,
-        model_id: binding.model_id,
-        reasoning_json: reasoning,
-        updated_by: SEED_ADMIN_USER_ID,
-        updated_at: now,
-      },
-      { onConflict: "scope,scope_id,binding_key" },
-    );
-    if (error) throw error;
-  }
-
-  console.log(
-    "Platform AI catalog seeded (google provider + text / rubric_generation bindings).",
-  );
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+// Metadata only. This cannot guarantee quota for an actual Live session.
+async function checkModels(key: string, models: string[]) {
+  await Promise.all([...new Set(models)].map(async (model) => {
+    try {
+      const result = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model), {
+        headers: { "x-goog-api-key": key }, signal: AbortSignal.timeout(10000), redirect: "error",
+      });
+      if (!result.ok) {
+        const reason = result.status === 429 ? "check quota" : result.status === 404
+          ? "check model availability in Platform AI settings" : "check Google key, project access and billing";
+        console.warn(`Google could not confirm ${model} (HTTP ${result.status}). Please ${reason}.`);
+      } else console.log("Google returned model metadata for", model);
+    } catch {
+      console.warn("Cannot verify Google model. Check connectivity and project access for", model);
+    }
+  }));
+}
+
+export async function seedPlatformAI(db: SupabaseClient, refresh: boolean) {
+  const keys = providerKeys(process.env);
+  if (!keys.google) throw new Error("A Google AI key is required.");
+  const { data: existing } = await db.from("ai_provider_activations")
+    .select("provider_id, encrypted_api_key, is_active").match(scope).throwOnError();
+  const audit = { ...scope, updated_by: admin, updated_at: new Date().toISOString() };
+  let activeGoogle: string | undefined;
+  for (const [provider_id, value] of Object.entries(keys)) {
+    if (!value) continue;
+    const prior = existing.find(row => row.provider_id === provider_id);
+    if (prior && !refresh) {
+      console.log("Preserved", provider_id, prior.is_active ? "activation" : "(disabled)");
+      if (provider_id === "google" && prior.is_active) {
+        try { activeGoogle = decryptApiKey(prior.encrypted_api_key); }
+        catch { throw new Error("Cannot decrypt the existing Google key. Restore AI_CREDENTIALS_ENCRYPTION_KEY or use --refresh-keys."); }
+      }
+      continue;
+    }
+    await db.from("ai_provider_activations").upsert({
+      ...audit, provider_id, use_platform_default: false, is_active: true,
+      encrypted_api_key: encryptApiKey(value), key_hint: keyHintFromPlaintext(value),
+    }, { onConflict: "scope,scope_id,provider_id" }).throwOnError();
+    if (provider_id === "google") activeGoogle = value;
+    console.log("Imported", provider_id);
+  }
+
+  // All text subfunctions inherit the parent unless an admin has overridden them.
+  const bindings = Object.entries(defaults).map(([binding_key, model_id]) => {
+    const model = getModelEntry(model_id);
+    if (model?.providerId !== "google" || model.status !== "available") {
+      throw new Error("Update the setup default for " + binding_key);
+    }
+    return { ...audit, binding_key, provider_id: "google", model_id,
+      reasoning_json: createDefaultReasoningForModel(model_id) ?? null, standard_by_default: false };
+  });
+  await db.from("ai_function_bindings").upsert(bindings, {
+    onConflict: "scope,scope_id,binding_key", ignoreDuplicates: true,
+  }).throwOnError();
+  const { data } = await db.from("ai_function_bindings").select("binding_key,model_id,provider_id")
+    .match(scope).throwOnError();
+  for (const row of data) console.log(row.binding_key, "->", row.model_id);
+  if (activeGoogle) await checkModels(activeGoogle, data.filter(row => row.provider_id === "google").map(row => row.model_id));
+  else console.warn("Google is disabled. Enable it in platform settings to use the demo.");
+}

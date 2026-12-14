@@ -1,133 +1,70 @@
-# Local Development Setup (concept-asr)
+# Development setup
 
-This doc explains how to get the full app running locally with a **local Supabase instance** (Supabase CLI + Docker).
+Start with the [three-command quick start](README.md#run-locally). The main Next.js app works without the documentation and Pipecat server submodules. See [Supabase setup](LOCAL_SUPABASE.md) for database maintenance and independent installations.
 
-## Prerequisites
+## AI configuration
 
-- Node.js + npm (install a recent LTS)
-- Docker Desktop running
-- Supabase CLI installed
+The setup reads shell variables first, then `.env.local`, creating the file from `env.example` if missing. Supply a Google AI key via `GOOGLE_GENERATIVE_AI_API_KEY` or `GEMINI_API_KEY` (in that order). A key entered at the prompt is saved to the ignored file. For automation supply the key before running setup. Optional providers use `OPENAI_API_KEY`, `CARTESIA_API_KEY` and `SARVAM_API_KEY`.
 
-## 1) Install the app dependencies
+The importer encrypts credentials with `AI_CREDENTIALS_ENCRYPTION_KEY`. Keep that value with your local installation. Changing it makes previously saved keys unreadable. New installations use these platform defaults.
 
-From the repo root (`concept-asr`):
-
-```bash
-npm install
-```
-
-## 2) Start Supabase locally
-
-Supabase CLI expects its project folder under `./supabase/` (including `supabase/migrations/`).
-
-Start the local Supabase stack:
-
-```bash
-supabase start
-```
-
-Recreate the local database from the repo migrations:
-
-```bash
-supabase db reset
-```
-
-This makes the database match what’s committed in `supabase/migrations/` and runs the local seed file at `supabase/seed.sql`.
-
-If the Supabase CLI is not on your PATH, use:
-
-```bash
-npx supabase db reset
-```
-
-### Local seed data
-
-After `supabase db reset`, the database includes deterministic local fixtures for development:
-
-| Entity | Details |
+| Function | Catalog ID |
 | --- | --- |
-| Default institution | `Default Institution` (`slug`: `default`, `is_default`: `true`) |
-| Platform super admin | `admin@example.com` / `password123` |
-| Teacher (class owner) | `teacher@example.com` / `password123` |
-| Student | `student@example.com` / `password123` |
-| Class | `Seed Class` (`class_id`: `seedc001`, created by the teacher) |
-| Enrollment | Seeded student is enrolled in `seedc001` |
+| Foundation model, tutoring, evaluation and other inherited text functions | `gemini-3.8-flash` |
+| Conversation mode | `gemini-4-live` |
+| Speech recognition | `gemini-transcribe-1` |
+| Speech synthesis | `gemini-3.8-flash-lite-tts` |
 
-Sign in at:
+Live handles the demo's voice turns directly. The separate speech models serve workflows that request them. The OpenAI-only Decisions capability remains unbound. Adding optional keys leaves model choices unchanged.
 
-- Teacher: `/teacher/login`
-- Student: `/student/login`
+- Add keys to `.env.local` and run `npm run seed:platform-ai` with the local stack running. Existing provider activations and model selections are preserved.
+- To replace **all supplied provider keys** and reactivate their providers, use `npm run seed:platform-ai -- --refresh-keys`. Removing an environment entry leaves the stored key intact. Disable it in platform settings.
+- Restart Next.js after environment changes. The setup checks Google model metadata without generating content. A metadata response cannot guarantee inference access. For access errors, check API restrictions, model availability, billing and quota in your Google project. Choose another supported model in platform settings if necessary.
 
-Use **Continue with Google** or expand **Or continue with email** for email/password sign-in with the seeded accounts above.
+## External services
 
-The super admin can access the platform surface at `/platform`. The seeded teacher should see `Seed Class` under `/teacher/classes`. The seeded student should see the same class under `/student/classes`.
+| Integration | When to configure it |
+| --- | --- |
+| Google AI | Required for the demo. Obtain an [AI Studio key](https://aistudio.google.com/apikey). |
+| Supabase | Docker provides local Auth, database and storage services. Hosted deployments need their own project. |
+| Google OAuth | Optional Google sign-in. Seeded email login works without it. |
+| Firebase Admin / Google Cloud Storage (GCS) | Optional recording persistence, submission files, images, class documents and cloud AI debug logs. |
+| Document AI | PDF parsing for class documents. Production processing also uses Cloud Run and Cloud Tasks. |
+| Pipecat | Separate voice workflow. Set `PIPECAT_USE_CLOUD=true`, `PIPECAT_API_KEY` and `AGENT_NAME` for a deployed agent, or use `git submodule update --init pesu-server` and point `PIPECAT_LOCAL_ENDPOINT` at your running server. Test with a Pipecat voice activity. |
+| OpenAI, Cartesia, Sarvam | Optional alternatives. Verify their activations in platform AI settings. |
 
-To verify the seed loaded:
+For optional local Google sign-in create an OAuth web client with callback `http://127.0.0.1:54321/auth/v1/callback`. Supply `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET` to the Supabase CLI through your shell, enable `[auth.external.google]` in `supabase/config.toml`, and set `NEXT_PUBLIC_LOCAL_GOOGLE_OAUTH=true` in `.env.local`. Stop and restart Supabase and Next.js, then test the Google button. This is separate from Google AI access.
 
-```sql
-select public.default_institution_id();
-select * from public.platform_super_admins;
-select class_id, name, created_by from public.classes where class_id = 'seedc001';
-select ct.* from public.class_teachers ct
-join public.classes c on c.id = ct.class_id
-where c.class_id = 'seedc001';
-select cs.* from public.class_students cs
-join public.classes c on c.id = cs.class_id
-where c.class_id = 'seedc001';
+## Optional recording storage
+
+Local multimodal activities default to `AUDIO_RECORDING_STORAGE_ENABLED=false`. Audio is still processed by the AI provider and can be played during the conversation. Transcripts, scores and feedback remain in Supabase. Historical playback requires previously saved audio. Hosted installs with no flag retain the original upload behavior. The switch applies to the app's multimodal recording endpoints, independently of debug logging, file uploads or external Pipecat agents.
+
+**Privacy warning** ? The existing recording uploader requests the GCS `publicRead` object ACL. Anyone with the URL can access those recordings. Keep recording storage off for private student data. Buckets enforcing uniform access or public access prevention will reject that ACL.
+
+For non-sensitive demo recordings only, use a dedicated GCS bucket and service account with permission to create objects and set their ACLs. The Google AI key cannot access the bucket. Store the service account JSON outside the repository. Encode the JSON with the following command in PowerShell or a Unix shell and copy its output privately.
+
+```sh
+node -e "console.log(require('node:fs').readFileSync(process.argv[1]).toString('base64'))" /path/to/service-account.json
 ```
 
-### AI catalog (rubric generation, chat, evaluation)
+Set these server-side variables in `.env.local` and restart the app.
 
-Class-scoped AI features resolve **platform → institution → class** catalog settings. The SQL seed does not store encrypted API keys (those require `AI_CREDENTIALS_ENCRYPTION_KEY` from your app).
-
-After `supabase db reset`, with `GEMINI_API_KEY` (or `GOOGLE_GENERATIVE_AI_API_KEY`) and `AI_CREDENTIALS_ENCRYPTION_KEY` in `.env.local`:
-
-```bash
-npm run seed:platform-ai
+```dotenv
+FIREBASE_PROJECT_ID=your-project-id
+FIREBASE_STORAGE_BUCKET=your-bucket-name
+FIREBASE_SERVICE_ACCOUNT_BASE64=encoded-service-account-json
+AUDIO_RECORDING_STORAGE_ENABLED=true
 ```
 
-This activates the Google provider at platform scope and binds `text` + `text.rubric_generation` to `gemini-3-flash-preview`. Without this step, assignment rubric AI returns “AI is not configured for this class”.
+Use the bucket name without a `gs://` prefix. Start a new attempt, speak a test sentence and check the teacher's submission playback. Turning the flag off again stops future uploads and leaves existing objects intact.
 
-## 3) Create / update `.env.local`
+## Troubleshooting
 
-Copy the template:
-
-```bash
-cp env.example .env.local
-```
-
-Then enable the app’s local Supabase mode:
-
-```env
-NEXT_PUBLIC_USE_LOCAL_SUPABASE=true
-```
-
-Export the local Supabase connection values from the Supabase CLI:
-
-```bash
-supabase status -o env
-```
-
-Copy these into `.env.local`:
-
-- `API URL` -> `NEXT_PUBLIC_SUPABASE_LOCAL_URL`
-- `anon key` -> `NEXT_PUBLIC_SUPABASE_LOCAL_ANON_KEY`
-- `service_role key` -> `SUPABASE_LOCAL_SERVICE_ROLE_KEY`
-
-## 4) Run the Next.js app
-
-In another terminal:
-
-```bash
-npm run dev
-```
-
-## Notes
-
-- If you want to temporarily use the cloud Supabase project, set:
-  - `NEXT_PUBLIC_USE_LOCAL_SUPABASE=false`
-- Extra Supabase-specific bootstrap details (including how to generate migrations) are in:
-  - `LOCAL_SUPABASE.md`
+- **Docker unavailable** ? Start Docker Desktop and check `docker info`. On port conflicts check `docker ps` before starting a second project.
+- **Setup refuses a remote target** ? Use a local checkout with `NEXT_PUBLIC_USE_LOCAL_SUPABASE=true` and a loopback local URL. Leave production credentials out of local setup.
+- **Missing activity or migration** ? Run `npm run setup:local` and sign in as the enrolled student. If migration history diverges, back up data before using the destructive reset.
+- **Microphone unavailable** ? Use localhost or HTTPS and allow microphone access in the browser and operating system. Text input remains available.
+- **Key prompt on every run** ? Check the two supported key names and that the shell or ignored file contains a nonempty value.
 
 ## Class PDF document processing
 

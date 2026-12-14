@@ -36,7 +36,7 @@ interface Props {
   onMicPending?: (pending: boolean) => void;
   onActive?: (active: boolean) => void;
   onNavigationDisabled?: (disabled: boolean) => void;
-  onRecording: (
+  onRecording?: (
     role: Role,
     id: string,
     blob: Blob,
@@ -129,7 +129,7 @@ export function RealtimeConversation(props: Props) {
     let capture: RealtimeAudio | undefined;
     let completed = false;
     try {
-      capture = new RealtimeAudio(setSpeaking);
+      capture = new RealtimeAudio(setSpeaking, Boolean(props.onRecording));
       audio.current = capture;
       const session = directConversation(
         {
@@ -194,7 +194,7 @@ export function RealtimeConversation(props: Props) {
             };
             if (event.final && !event.typed) {
               const blob = capture?.recording(event.id, event.role);
-              if (blob && !clips.current.has(event.id)) {
+              if (blob && props.onRecording && !clips.current.has(event.id)) {
                 clips.current.set(event.id, URL.createObjectURL(blob));
                 const upload = props.onRecording(
                   event.role,

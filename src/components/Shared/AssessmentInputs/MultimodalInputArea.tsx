@@ -226,6 +226,7 @@ async function tryConvertToWavBlob(blob: Blob): Promise<Blob> {
 }
 
 type MultimodalAttempt = {
+  recordingStorageEnabled: boolean;
   id: string;
   number: number;
   live: boolean;
@@ -531,6 +532,7 @@ export function MultimodalInputArea({
       startErrorMessageRef.current = null;
       setAttemptBlocked(false);
       const data = (await res.json()) as {
+        recordingStorageEnabled: boolean;
         conversationMode: string;
         realtimeConversation: boolean;
         documentGuided: boolean;
@@ -538,7 +540,14 @@ export function MultimodalInputArea({
         attemptNumber: number;
       };
       if (data.realtimeConversation) sessionStartedAtRef.current = new Date().toISOString();
-      const resolved = { id: data.attemptId, number: data.attemptNumber, realtimeConversation: data.realtimeConversation, live: data.conversationMode === "gemini-4-live", documentGuided: data.documentGuided };
+      const resolved = {
+        recordingStorageEnabled: data.recordingStorageEnabled,
+        id: data.attemptId,
+        number: data.attemptNumber,
+        realtimeConversation: data.realtimeConversation,
+        live: data.conversationMode === "gemini-4-live",
+        documentGuided: data.documentGuided,
+      };
       setAttempt(resolved);
       return resolved;
     } catch (startError) {
@@ -968,6 +977,7 @@ export function MultimodalInputArea({
           messageAudioUrlsRef.current.set(assistantMessageId, URL.createObjectURL(wavBlob));
           setMessageAudioAvailableIds(prev => new Set(prev).add(assistantMessageId));
         }
+        if (!currentAttempt?.recordingStorageEnabled) return;
         botOrdinalRef.current += 1;
         void persistUtteranceAudio({
           dbRole: "assistant",
@@ -1245,7 +1255,9 @@ export function MultimodalInputArea({
               speechSegmentPrepared = true;
             }
           } else if (event.type === "speech_chunk") {
-            pcmChunks.push(decodeBase64ToBytes(event.base64));
+            if (currentAttempt?.recordingStorageEnabled || (currentAttempt?.live && speechMode === "on_demand")) {
+              pcmChunks.push(decodeBase64ToBytes(event.base64));
+            }
             if (speechMode !== "automatic") continue;
             if (!speechSegmentPrepared) {
               playback.prepareSegment(0, { sampleRate });
@@ -1762,8 +1774,9 @@ export function MultimodalInputArea({
           // confirms the chat_messages row exists — same FK-ordering rule the
           // transcribe path below follows. Persistence still converts to WAV
           // (unrelated to what's sent to the model, see persistUtteranceAudio).
-          const wavBlobForArchive = await tryConvertToWavBlob(recorded);
-          deferredStudentAudioRef.current.set(pendingMessageId, wavBlobForArchive);
+          if (attempt?.recordingStorageEnabled) {
+            deferredStudentAudioRef.current.set(pendingMessageId, await tryConvertToWavBlob(recorded));
+          }
 
           setIsTranscribing(false);
           await runAssistantTurn(historyWithPending, {
@@ -1890,7 +1903,7 @@ export function MultimodalInputArea({
         // Defer audio persistence until the turn's `user_transcript` SSE event
         // confirms the chat_messages row exists — persisting eagerly here can
         // race ahead of that insert and violate the audio row's FK.
-        deferredStudentAudioRef.current.set(pendingMessageId, wavBlob);
+        if (attempt?.recordingStorageEnabled) deferredStudentAudioRef.current.set(pendingMessageId, wavBlob);
 
         setIsTranscribing(false);
         // In dual mode the model resolves userTranscript itself from the two
@@ -2186,7 +2199,7 @@ export function MultimodalInputArea({
       isEvaluating={Boolean(isEvaluating)}
       disabled={Boolean(maxAttemptsReached || isEvaluating)} onMicPending={onVoiceMicPermissionRequestPendingChange}
       onActive={onLanguageDisabledChange} onNavigationDisabled={onNavigationDisabledChange}
-      onRecording={(role, id, blob, content, interrupted) => {
+      onRecording={!attempt.recordingStorageEnabled ? undefined : (role, id, blob, content, interrupted) => {
         const assistant = role === "assistant";
         const ordinal = assistant ? botOrdinalRef : userOrdinalRef;
         ordinal.current = Math.max(Date.now(), ordinal.current + 1);

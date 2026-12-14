@@ -243,7 +243,7 @@ insert into public.classes (
 )
 values (
   '00000000-0000-0000-0000-000000000100'::uuid,
-  'Seed Class',
+  'Introduction to AI-Assisted Learning',
   'seedc001',
   '00000000-0000-0000-0000-000000000030'::uuid,
   'active',
@@ -251,12 +251,6 @@ values (
   '00000000-0000-0000-0000-000000000001'::uuid
 )
 on conflict (class_id) do nothing;
-
--- If the class already existed from an older seed, ensure the teacher remains owner.
-update public.classes
-set created_by = '00000000-0000-0000-0000-000000000030'::uuid
-where class_id = 'seedc001'
-  and created_by <> '00000000-0000-0000-0000-000000000030'::uuid;
 
 insert into public.class_teachers (class_id, teacher_id, role)
 select
@@ -266,7 +260,7 @@ select
 from public.classes c
 where c.class_id = 'seedc001'
 on conflict (class_id, teacher_id)
-do update set role = 'owner';
+do nothing;
 
 -- Enroll seeded student in the seeded class.
 insert into public.class_students (class_id, student_id, status)
@@ -277,6 +271,48 @@ select
 from public.classes c
 where c.class_id = 'seedc001'
 on conflict (class_id, student_id) do nothing;
+
+-- Keep the system template linked so its teaching and evaluation prompts stay current.
+insert into public.assignments (
+  assignment_id, class_id, created_by, title, activity_type, activity_template_id,
+  assessment_mode, status, preferred_language, max_attempts, total_points, questions,
+  feedback_requires_approval, batch_grade_release, activity_definition_snapshot,
+  bot_prompt_config, evaluation_prompt, feedback_focus, file_submission_config
+)
+select 'demoa001', c.id, c.created_by, 'Learn with an AI Tutor - Why Do We Forget?',
+  'learning', t.id,
+  'multimodal', 'active', 'en', 3, 10,
+  '[{
+    "id": "00000000-0000-4000-8000-000000000101",
+    "order": 1,
+    "prompt": "Imagine you study something today but forget most of it next week. Why do you think this happens, and what could you do to remember it better?",
+    "supporting_content": "",
+    "total_points": 10,
+    "rubric": [
+      {"item": "Explains why forgetting happens", "points": 3},
+      {"item": "Identifies effective learning strategies", "points": 4},
+      {"item": "Applies a strategy to a personal example", "points": 3}
+    ]
+  }]'::jsonb, false, false, t.definition,
+  (defaults.config->'bot_prompt_config') || '{"multimodal_interaction":{"input":{"modes":["audio","text"]},"output":{"speechMode":"automatic"}}}'::jsonb,
+  defaults.config->>'evaluation_prompt', defaults.config->'feedback_focus', defaults.config->'file_submission_config'
+from public.classes c
+join public.activity_templates t on t.id = '11111111-1111-4111-8111-000000000001'::uuid
+cross join lateral (select assignment_template_internal.defaults(t.definition, 'multimodal') as config) defaults
+where c.class_id = 'seedc001'
+on conflict (assignment_id) do nothing;
+
+-- Student visibility is granted through the enrolled group's content list.
+insert into public.content_items (
+  content_item_id, class_id, class_group_id, type, ref_id, position, created_by, status
+)
+select 'demoi001', c.id, m.group_id, 'formative_assignment', a.id, 0, a.created_by, 'active'
+from public.classes c
+join public.assignments a on a.class_id = c.id and a.assignment_id = 'demoa001'
+join public.class_group_memberships m on m.class_id = c.id
+  and m.student_id = '00000000-0000-0000-0000-000000000020'::uuid
+where c.class_id = 'seedc001'
+on conflict (content_item_id) do nothing;
 
 -- Seed institution-owned default class settings for the default institution.
 -- Mirrors buildInstitutionScaffoldRows() (src/lib/settings/scaffold.ts): rows

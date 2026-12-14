@@ -16,7 +16,10 @@
     "test:chatbots:db": "supabase test db supabase/tests/chatbots.test.sql supabase/tests/chatbots-public.test.sql supabase/tests/chatbot-images.test.sql",
     "test:chatbots:public-api": "npx tsx --test scripts/test-chatbot-public-api.ts",
     "test:chatbots:concurrency": "npx tsx --test scripts/test-chatbot-concurrency.ts",
-    "seed:platform-ai": "npx tsx scripts/seed-platform-ai-catalog.ts",
+    "setup:local": "node --conditions=react-server --import tsx scripts/setup-local.ts",
+    "reset:local": "npm run setup:local -- --reset",
+    "seed:platform-ai": "npm run setup:local -- --ai-only",
+    "test:setup": "node --conditions=react-server --import tsx --test scripts/test-local-setup.ts",
     "generate:system-template-seed": "npx tsx scripts/generate-system-template-seed.ts",
     "backup:class": "npx tsx scripts/backup-class.ts",
     "delete:class": "npx tsx scripts/delete-class.ts",
@@ -88,6 +91,7 @@
     "eslint-config-next": "16.0.1",
     "supabase": "^2.101.0",
     "tailwindcss": "^4.1.16",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

@@ -19,7 +19,10 @@ export class RealtimeAudio {
   readonly playbackAnalyser = this.graph.createAnalyser();
   readonly microphoneAnalyser = this.graph.createAnalyser();
 
-  constructor(private readonly onPlaybackChange: (playing: boolean) => void) {
+  constructor(
+    private readonly onPlaybackChange: (playing: boolean) => void,
+    private readonly keepRecordings: boolean,
+  ) {
     this.playbackAnalyser.connect(this.graph.destination);
   }
 
@@ -65,6 +68,7 @@ export class RealtimeAudio {
     this.microphoneAnalyser.connect(capture);
     capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
       if (this.muted || !onFrame(data)) return;
+      if (!this.keepRecordings) return;
       const samples = new Int16Array(data);
       if (!this.speaking)
         this.speaking = samples.some((s) => Math.abs(s) > 600);
@@ -75,9 +79,11 @@ export class RealtimeAudio {
   play(id: string, base64: string) {
     if (this.closed) return;
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    const chunks = this.output.get(id) ?? [];
-    chunks.push(bytes);
-    this.output.set(id, chunks);
+    if (this.keepRecordings) {
+      const chunks = this.output.get(id) ?? [];
+      chunks.push(bytes);
+      this.output.set(id, chunks);
+    }
     const samples = new Int16Array(bytes.buffer);
     const buffer = this.graph.createBuffer(1, samples.length, 24000);
     const channel = buffer.getChannelData(0);

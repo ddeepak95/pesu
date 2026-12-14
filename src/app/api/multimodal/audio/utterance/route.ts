@@ -1,3 +1,4 @@
+import { recordingStorageEnabled } from "@/lib/multimodal/recordingStorage";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { saveRecordingAudio } from "@/lib/multimodal/saveRecordingAudio";
@@ -22,6 +23,7 @@ function asText(value: FormDataEntryValue | null): string | null {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!recordingStorageEnabled()) return NextResponse.json({ stored: false });
     const formData = await request.formData();
     const submissionId = asText(formData.get("submissionId"));
     const assignmentId = asText(formData.get("assignmentId"));

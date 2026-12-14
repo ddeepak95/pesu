@@ -1,3 +1,4 @@
+import { recordingStorageEnabled } from "@/lib/multimodal/recordingStorage";
 import { conversationMode, GEMINI_LIVE_MODEL, usesTextTutor } from "@/lib/multimodal/conversationMode";
 import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { catalogNotConfiguredResponse } from "@/lib/ai/credentials/resolveCatalogConfig";
@@ -55,6 +56,7 @@ export async function POST(request: NextRequest) {
     questionId: null,
   };
   try {
+    const storeRecordings = recordingStorageEnabled();
     const body = (await request.json()) as AttemptStartRequestBody;
     const { sessionId, submissionId, questionOrder, questionId, maxScore } = body;
     logContext.submissionId = submissionId ?? null;
@@ -192,6 +194,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       conversationMode: mode === "gemini-4-live-hands-free" ? GEMINI_LIVE_MODEL : mode,
+      recordingStorageEnabled: storeRecordings,
       realtimeConversation: mode === "gemini-4-live-hands-free",
       documentGuided: (assignmentId.startsWith("tp-") ? activity.preview_source_id : activity.activity_template_id) === DOCUMENT_GUIDED_TEMPLATE_ID,
       attemptId: attempt.id,
