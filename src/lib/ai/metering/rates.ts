@@ -222,6 +222,11 @@ const RATE_CARD_VERSIONS: Record<string, RateCardVersion> = {
       },
 
       // ---------------------------------------------------------------
+      // https://elevenlabs.io/pricing/api
+      "elevenlabs-scribe-v3": { rates: { audio_second: { usdPerUnit: 0.20 / 3600 } } },
+      "elevenlabs-v4-turbo": { rates: { character: { usdPerUnit: 0.04 / 1000 } } },
+      "elevenlabs-flash-v2-5": { rates: { character: { usdPerUnit: 0.04 / 1000 } } },
+
       // cartesia — native-tracked, priced at the platform's actual plan
       // ---------------------------------------------------------------
       "cartesia-ink-whisper": {
@@ -395,9 +400,29 @@ for (const [version, previous] of [["v7", "v5"], ["v8", "v6"]]) {
   };
 }
 
+// https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite
+// Keep the scheduled January TTS rate change intact.
+for (const [version, previous] of [["v9", "v7"], ["v10", "v8"]]) {
+  const base = RATE_CARD_VERSIONS[previous];
+  RATE_CARD_VERSIONS[version] = {
+    ...base,
+    effectiveDate: version === "v9" ? "2026-12-15" : base.effectiveDate,
+    notes: base.notes + " Add Gemini 3.5 Flash-Lite.",
+    entries: {
+      "gemini-3.5-flash-lite": { rates: {
+        input_token: { usdPerUnit: 0.30 / 1_000_000 },
+        output_token: { usdPerUnit: 2.50 / 1_000_000 },
+        cached_input_token: { usdPerUnit: 0.03 / 1_000_000 },
+      } },
+      ...base.entries,
+    },
+  };
+}
+
 export function currentRateVersion(at = Date.now()): string {
   if (at < Date.UTC(2026, 11, 13)) return "v5";
-  return at >= Date.UTC(2027, 0, 1) ? "v8" : "v7";
+  if (at < Date.UTC(2026, 11, 15)) return "v7";
+  return at >= Date.UTC(2027, 0, 1) ? "v10" : "v9";
 }
 
 function getVersion(rateVersion: string): RateCardVersion | null {

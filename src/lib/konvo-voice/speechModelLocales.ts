@@ -60,10 +60,16 @@ const GEMINI_FLASH_LITE_VOICES = Object.fromEntries([
   "pa", "pt", "ru", "es", "ta", "te", "tr", "vi",
 ].map((locale) => [locale, "Kore"]));
 
+const elevenLocales = "ar bn zh cs da nl en en-IN fr gu de el he hi id it kn ja ko ml mr pa pt ru es ta te th tr uk vi".split(" ");
+function elevenVoices(locales: string[]) {
+  return Object.fromEntries(locales.map(locale => [locale, "JBFqnCBsd6RMkjVDRZzb"]));
+}
+
 /** Locales an STT model can transcribe. */
 export const KONVO_STT_MODEL_LOCALES: Readonly<
   Record<string, ReadonlySet<LocaleTag>>
 > = {
+  "elevenlabs-scribe-v3": new Set(elevenLocales),
   "gemini-transcribe-1": new Set(Object.keys(GEMINI_TRANSCRIBE_LANGUAGE_CODES)),
   // OpenAI Whisper-quality language list.
   // @see https://developers.openai.com/api/docs/guides/speech-to-text#supported-languages
@@ -91,6 +97,8 @@ export const KONVO_STT_MODEL_LOCALES: Readonly<
 export const KONVO_TTS_MODEL_VOICES: Readonly<
   Record<string, Readonly<Record<LocaleTag, string>>>
 > = {
+  "elevenlabs-v4-turbo": elevenVoices(elevenLocales),
+  "elevenlabs-flash-v2-5": elevenVoices("ar zh cs da nl en en-IN fr de el hi id it ja ko pt ru es ta tr uk vi".split(" ")),
   "gemini-3.8-flash-lite-tts": GEMINI_FLASH_LITE_VOICES,
   "gemini-3.8-flash-tts": { ...GEMINI_FLASH_LITE_VOICES, th: "Kore" },
   // OpenAI gpt-4o-mini-tts (Whisper-quality language coverage).

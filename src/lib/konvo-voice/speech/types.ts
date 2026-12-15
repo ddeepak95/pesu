@@ -3,6 +3,7 @@ import type { ProviderId } from "@/lib/ai/catalog/types";
 export type SpeechProviderId = ProviderId;
 
 export interface TranscribeInput {
+  signal?: AbortSignal;
   audio: Buffer;
   filename: string;
   mimeType?: string;

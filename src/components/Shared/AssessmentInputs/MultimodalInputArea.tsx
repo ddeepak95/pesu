@@ -44,6 +44,7 @@ import { INTEGRITY_ACCESS_REVOKED_ERROR_CODE } from "@/lib/integrity/constants";
 import { AI_NOT_CONFIGURED_ERROR_CODE } from "@/lib/ai/credentials/constants";
 import { QUOTA_EXCEEDED_ERROR_CODE } from "@/lib/ai/metering/constants";
 import { MULTIMODAL_ERROR_CODES } from "@/lib/multimodal/errorCodes";
+import { speechIntervals, speechTiming, type SpeechTiming } from "@/lib/multimodal/speechTiming";
 import { DIRECT_AUDIO_INPUT_MAX_BYTES } from "@/lib/multimodal/turnConfig";
 import { isSarvamSttCatalogModel } from "@/lib/konvo-voice/speech/constants";
 import { splitAudioForSarvam } from "@/lib/konvo-voice/speech/splitAudioForSarvam";
@@ -75,6 +76,7 @@ interface ChatMessage {
 }
 
 interface RunTurnOpts {
+  timing?: SpeechTiming;
   /** Direct-audio-input mode: the learner's raw utterance, sent inline instead of transcribed text. */
   latestUserAudio?: { base64: string; mimeType: string };
   /**
@@ -99,7 +101,7 @@ type ChatPhase =
 type MultimodalTurnEvent =
   | { type: "text-delta"; content: string }
   | { type: "end_conversation" }
-  | { type: "speech_start"; index?: number; sampleRate?: number }
+  | { type: "speech_start"; timing?: Record<string, number>; index?: number; sampleRate?: number }
   | { type: "speech_error"; code?: string }
   | { type: "speech_chunk"; index?: number; base64: string }
   | { type: "speech_end"; index?: number }
@@ -917,6 +919,8 @@ export function MultimodalInputArea({
 
   const runAssistantTurn = React.useCallback(
     async (history: ChatMessage[], opts?: RunTurnOpts) => {
+      const timing = opts?.timing ?? speechTiming();
+      let serverTiming: Record<string, number> | undefined;
       const turnId = ++assistantTurnSeqRef.current;
       setIsAssistantTurnActive(true);
       setIsThinking(true);
@@ -948,6 +952,13 @@ export function MultimodalInputArea({
       playback.beginTurn({
         onPlaybackStart: () => {
           if (assistantTurnSeqRef.current !== turnId) return;
+          if (timing) {
+            timing.mark("playbackScheduled");
+            console.table(speechIntervals(timing.snapshot(), serverTiming));
+            console.info("[speech timing] ms from start of each clock", {
+              turnId, ttsModelId, browser: timing.snapshot(), server: serverTiming,
+            });
+          }
           activeAssistantTurnRef.current.ttsStarted = true;
           setIsSpeaking(true);
         },
@@ -1013,6 +1024,7 @@ export function MultimodalInputArea({
           : undefined;
 
       try {
+        timing?.mark("turnRequest");
         const response = await fetch("/api/multimodal/turn", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1114,6 +1126,7 @@ export function MultimodalInputArea({
             // Silent server retry in progress — surface "Reconnecting…".
             setIsReconnecting(true);
           } else if (event.type === "text-delta") {
+            timing?.mark("firstTextReceived");
             setIsReconnecting(false);
             assistantText += event.content;
             activeAssistantTurnRef.current.text = assistantText;
@@ -1248,6 +1261,7 @@ export function MultimodalInputArea({
           } else if (event.type === "speech_end") {
             speechComplete = true;
           } else if (event.type === "speech_start") {
+            serverTiming = event.timing;
             setIsReconnecting(false);
             if (typeof event.sampleRate === "number" && event.sampleRate > 0) {
               sampleRate = event.sampleRate;
@@ -1257,6 +1271,7 @@ export function MultimodalInputArea({
               speechSegmentPrepared = true;
             }
           } else if (event.type === "speech_chunk") {
+            timing?.mark("firstAudioReceived");
             if (speechMode !== "none") pcmChunks.push(decodeBase64ToBytes(event.base64));
             if (speechMode !== "automatic") continue;
             if (!speechSegmentPrepared) {
@@ -1694,7 +1709,9 @@ export function MultimodalInputArea({
     }
   }, [micRequestPending, requestAccess]);
 
-  const handleMicPress = React.useCallback(async () => {
+  type RetryRecording = { blob: Blob; durationMs?: number | null; sessionId: string };
+  const [retryRecording, setRetryRecording] = React.useState<RetryRecording | null>(null);
+  const handleMicPress = React.useCallback(async (retry?: RetryRecording) => {
     if (
       maxAttemptsReached ||
       isEvaluating ||
@@ -1703,6 +1720,7 @@ export function MultimodalInputArea({
     ) {
       return;
     }
+    setRetryRecording(null);
     recorder.primeAudio();
 
     if (isSpeaking) {
@@ -1727,9 +1745,11 @@ export function MultimodalInputArea({
       return;
     }
 
-    if (recorder.isRecording) {
+    if (recorder.isRecording || retry) {
+      const timing = speechTiming();
       const { blob: recorded, durationMs: recordedDurationMs } =
-        await recorder.stopRecording();
+        retry ?? await recorder.stopRecording();
+      timing?.mark("recordingReady");
       if (!recorded || recorded.size < 2000) {
         showWarningToast(
           "Recording too short. Speak for 1-2 seconds and try again.",
@@ -1777,6 +1797,7 @@ export function MultimodalInputArea({
 
           setIsTranscribing(false);
           await runAssistantTurn(historyWithPending, {
+            timing,
             latestUserAudio: { base64: base64Audio, mimeType: audioMimeType },
           });
         } catch (sendError) {
@@ -1855,6 +1876,7 @@ export function MultimodalInputArea({
         if (recordedDurationMs != null) {
           formData.append("recordingDurationMs", String(recordedDurationMs));
         }
+        timing?.mark("sttRequest");
         const response = await fetch("/api/multimodal/transcribe", {
           method: "POST",
           body: formData,
@@ -1869,8 +1891,12 @@ export function MultimodalInputArea({
           details?: string;
         };
         if (!response.ok) {
+          if (response.status === 429 || response.status === 503) {
+            setRetryRecording({ blob: recorded, durationMs: recordedDurationMs, sessionId });
+          }
           throw new Error(body.details ?? body.error ?? "Transcription failed");
         }
+        timing?.mark("sttResponse");
         const text = (body.text ?? "").trim();
         if (!text) {
           setMessages((prev) => prev.filter((m) => m.id !== pendingMessageId));
@@ -1908,6 +1934,7 @@ export function MultimodalInputArea({
         // that produced the eventual chat_messages content — only attribute
         // it in single-transcript mode.
         await runAssistantTurn(nextHistory, {
+          timing,
           ...(isDual
             ? {}
             : {
@@ -1919,6 +1946,7 @@ export function MultimodalInputArea({
         });
       } catch (sendError) {
         setMessages((prev) => prev.filter((m) => m.status !== "transcribing"));
+        messagesRef.current = messagesRef.current.filter(m => m.status !== "transcribing");
         const message =
           sendError instanceof Error && sendError.name === "TimeoutError"
             ? "Transcription is taking too long. Please try again."
@@ -2323,6 +2351,14 @@ export function MultimodalInputArea({
           />
           {isReconnecting && <p role="status" className="text-sm text-muted-foreground">Reconnecting...</p>}
           <div ref={inputPanelRef} className="w-full shrink-0">
+              {retryRecording?.sessionId === sessionId && (
+                <div className="mb-2 flex justify-center">
+                  <Button type="button" variant="outline" disabled={isAssistantTurnActive || isTranscribing || isEvaluating}
+                    onClick={() => void handleMicPress(retryRecording)}>
+                    Retry transcription
+                  </Button>
+                </div>
+              )}
               <UserInputPanel
                 ui={ui}
                 canSend={recorder.isRecording && !isTranscribing}
@@ -2333,7 +2369,7 @@ export function MultimodalInputArea({
                 textEnabled={textInputEnabled}
                 textValue={textDraft}
                 onTextChange={setTextDraft}
-                onTextSubmit={() => void handleTextSubmit()}
+                onTextSubmit={() => { setRetryRecording(null); void handleTextSubmit(); }}
                 canSubmitText={canSubmitText}
                 inputsDisabled={!hasBotStarted || awaitingLiveTranscript}
                 expanded

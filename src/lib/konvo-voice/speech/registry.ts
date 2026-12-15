@@ -8,9 +8,11 @@ import { openaiSttProvider } from "./providers/openai/stt";
 import { openaiTtsProvider } from "./providers/openai/tts";
 import { sarvamSttProvider } from "./providers/sarvam/stt";
 import { sarvamTtsProvider } from "./providers/sarvam/tts";
+import { elevenStt, elevenTts } from "./providers/elevenlabs";
 import type { SpeechProviderId, SttProvider, TtsProvider } from "./types";
 
 const STT_PROVIDERS: Record<SpeechProviderId, SttProvider> = {
+  elevenlabs: elevenStt,
   google: geminiSttProvider,
   openai: openaiSttProvider,
   cartesia: cartesiaSttProvider,
@@ -18,6 +20,7 @@ const STT_PROVIDERS: Record<SpeechProviderId, SttProvider> = {
 };
 
 const TTS_PROVIDERS: Record<SpeechProviderId, TtsProvider> = {
+  elevenlabs: elevenTts,
   google: geminiTtsProvider,
   openai: openaiTtsProvider,
   cartesia: cartesiaTtsProvider,

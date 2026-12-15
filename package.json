@@ -29,6 +29,7 @@
   "dependencies": {
     "@ai-sdk/google": "^3.0.59",
     "@ai-sdk/openai": "^3.0.51",
+    "@elevenlabs/elevenlabs-js": "^2.83.0",
     "@pipecat-ai/client-js": "^1.4.1",
     "@pipecat-ai/client-react": "^1.1.0",
     "@pipecat-ai/daily-transport": "^1.4.1",

@@ -12,6 +12,10 @@ export const GOOGLE_MODELS = [
     label: "gemini-3.8-flash",
   },
   {
+    value: "gemini-3.5-flash-lite",
+    label: "gemini-3.5-flash-lite",
+  },
+  {
     value: "gemini-3-flash-preview",
     label: "gemini-3-flash-preview",
   },

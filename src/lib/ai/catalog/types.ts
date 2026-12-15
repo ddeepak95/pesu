@@ -1,4 +1,4 @@
-export type ProviderId = "google" | "openai" | "cartesia" | "sarvam";
+export type ProviderId = "google" | "openai" | "cartesia" | "sarvam" | "elevenlabs";
 
 export type ModelClass = "foundation" | "speech" | "realtime";
 

@@ -11,6 +11,8 @@ import {
   getSttProvider,
   getTtsProvider,
 } from "@/lib/konvo-voice/speech/registry";
+import type { SpeechTiming } from "@/lib/multimodal/speechTiming";
+import { openDialogue } from "@/lib/konvo-voice/speech/providers/elevenlabs";
 import { CartesiaTtsContinuationSession } from "@/lib/konvo-voice/speech/providers/cartesia/ws-continuation";
 import { CARTESIA_TTS_MIME } from "@/lib/konvo-voice/speech/providers/cartesia/tts";
 import {
@@ -58,7 +60,7 @@ export interface MeteredTtsClient {
   readonly streamFormat: TtsStreamFormat;
   synthesize(input: SynthesizeInput): Promise<SynthesizeResult>;
   synthesizeStream?(input: SynthesizeInput): AsyncIterable<Uint8Array>;
-  openSynthesisSession(opts: { language?: string; voice?: string }): Promise<MeteredTtsSession>;
+  openSynthesisSession(opts: { timing?: SpeechTiming; signal?: AbortSignal; language?: string; voice?: string }): Promise<MeteredTtsSession>;
 }
 
 /** Raw PCM (16-bit, mono) is exact for Cartesia/Sarvam/OpenAI's `pcm` format (§5.1). */
@@ -129,7 +131,7 @@ class MeteredSttClientImpl implements MeteredSttClient {
             apiModelId: this.apiModelId,
             providerApiKey: this.apiKey ?? undefined,
           }),
-        3,
+        this.provider.id === "elevenlabs" ? 1 : 3,
       );
 
       if (invocationId) {
@@ -167,7 +169,7 @@ class MeteredSttClientImpl implements MeteredSttClient {
 }
 
 function ttsUsageFields(usage?: SpeechUsage) {
-  if (!usage?.providerTokens) return {};
+  if (!usage?.providerTokens) return usage?.providerRequestId ? { providerRequestId: usage.providerRequestId } : {};
   return {
     tokenDetails: {
       textInputTokens: usage.providerTokens.input,
@@ -300,7 +302,7 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
     }
   }
 
-  async openSynthesisSession(opts: { language?: string; voice?: string }): Promise<MeteredTtsSession> {
+  async openSynthesisSession(opts: { timing?: SpeechTiming; signal?: AbortSignal; language?: string; voice?: string }): Promise<MeteredTtsSession> {
     const startedAtMs = Date.now();
     const invocationId = await this.startTtsInvocation({
       sessionKind: this.catalogModelId,
@@ -356,6 +358,25 @@ class MeteredTtsClientImpl implements MeteredTtsClient {
     };
 
     const providerId = this.provider.id;
+
+    if (providerId === "elevenlabs" && this.apiModelId === "eleven_v4_turbo") {
+      try {
+        opts.timing?.mark("meteringReady");
+        const session = openDialogue({ ...opts, providerApiKey: this.apiKey ?? undefined }, opts.timing);
+        return {
+          streamFormat: sessionStreamFormat,
+          pushText(text, options) {
+            charactersPushed += text.length;
+            session.pushText(text, options?.continueGeneration);
+          },
+          consumeAudio: () => measureAudio(session.consumeAudio()),
+          close: async () => { session.close(); await finalize(); },
+        };
+      } catch (err) {
+        if (invocationId) await failAiInvocation(invocationId, err, startedAtMs);
+        throw err;
+      }
+    }
 
     if (providerId === "cartesia") {
       let session: CartesiaTtsContinuationSession;

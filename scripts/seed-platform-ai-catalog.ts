@@ -19,6 +19,7 @@ export function providerKeys(env: Record<string, string | undefined>) {
     google: env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || env.GEMINI_API_KEY?.trim(),
     openai: env.OPENAI_API_KEY?.trim(),
     cartesia: env.CARTESIA_API_KEY?.trim(),
+    elevenlabs: env.ELEVENLABS_API_KEY?.trim(),
     sarvam: env.SARVAM_API_KEY?.trim(),
   };
 }

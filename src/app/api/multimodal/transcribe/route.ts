@@ -233,6 +233,7 @@ export async function POST(request: NextRequest) {
                 : "recording.webm";
             const mimeType = segment.type || "audio/webm";
             const result = await sttClient.transcribe({
+              signal: request.signal,
               audio: buffer,
               filename,
               mimeType,
@@ -252,6 +253,7 @@ export async function POST(request: NextRequest) {
           audio instanceof File && audio.name ? audio.name : "recording.webm";
         const mimeType = audio.type || "audio/webm";
         const result = await sttClient.transcribe({
+          signal: request.signal,
           audio: buffer,
           filename,
           mimeType,
@@ -310,6 +312,8 @@ export async function POST(request: NextRequest) {
         );
 
         if (candidates.length === 0) {
+          if (primaryResult.status === "rejected") throw primaryResult.reason;
+          if (supportResult.status === "rejected") throw supportResult.reason;
           return NextResponse.json(
             {
               error: "No speech detected",
@@ -354,6 +358,7 @@ export async function POST(request: NextRequest) {
               : "recording.webm";
           const mimeType = segment.type || "audio/webm";
           const result = await sttClient.transcribe({
+            signal: request.signal,
             audio: buffer,
             filename,
             mimeType,
@@ -413,6 +418,12 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const denied = aiAccessDisabledResponse(error) ?? catalogNotConfiguredResponse(error);
     if (denied) return NextResponse.json(denied.body, { status: denied.status });
+    if (error instanceof Error && "statusCode" in error && (error.statusCode === 429 || error.statusCode === 503)) {
+      const retry = "responseHeaders" in error ? error.responseHeaders as Record<string, string> : {};
+      return NextResponse.json({ error: "Speech is busy. Please retry shortly." }, {
+        status: error.statusCode, headers: { "Retry-After": String(Math.ceil(Number(retry?.["retry-after"]) || 1)) },
+      });
+    }
     console.error("[konvo-voice/transcribe]", error);
     return NextResponse.json(
       {

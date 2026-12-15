@@ -87,7 +87,7 @@ export const MODEL_CLASS_ORDER: ModelClass[] = [
   "realtime",
 ];
 
-export const CATALOG_PROVIDER_IDS = ["google", "openai", "cartesia", "sarvam"] as const;
+export const CATALOG_PROVIDER_IDS = ["google", "openai", "cartesia", "sarvam", "elevenlabs"] as const;
 
 export const CATALOG_PROVIDERS: ProviderCatalogEntry[] = [
   {
@@ -106,6 +106,12 @@ export const CATALOG_PROVIDERS: ProviderCatalogEntry[] = [
     id: "cartesia",
     label: "Cartesia",
     description: "Ink STT and Sonic TTS for voice prototypes.",
+    activationLabel: "API key",
+  },
+  {
+    id: "elevenlabs",
+    label: "ElevenLabs",
+    description: "Scribe transcription and Eleven v4 Turbo or Flash speech.",
     activationLabel: "API key",
   },
   {
@@ -129,6 +135,20 @@ export const CATALOG_MODELS: ModelCatalogEntry[] = [
     reasoningCapabilities: {
       kind: "google",
       levels: ["low", "medium", "high"],
+    },
+  },
+  {
+    id: "gemini-3.5-flash-lite",
+    providerId: "google",
+    label: "Gemini 3.5 Flash-Lite",
+    modelClass: "foundation",
+    tasks: ["text_generation", "audio_input"],
+    io: { inputs: ["text", "image", "audio"], outputs: ["text"] },
+    status: "available",
+    apiSurface: "chat_completions",
+    reasoningCapabilities: {
+      kind: "google",
+      levels: ["minimal", "low", "medium", "high"],
     },
   },
   {
@@ -320,6 +340,52 @@ export const CATALOG_MODELS: ModelCatalogEntry[] = [
     apiModelId: "gpt-4o-mini-tts",
     supportedLanguageCodes: buildCatalogLocaleCodesFromCapabilities(
       "openai-gpt-4o-mini-tts",
+      "text_to_speech",
+    ),
+  },
+  {
+    id: "elevenlabs-scribe-v3",
+    providerId: "elevenlabs",
+    label: "Scribe v3",
+    modelClass: "speech",
+    tasks: ["speech_to_text"],
+    io: { inputs: ["audio"], outputs: ["text"] },
+    status: "available",
+    apiSurface: "transcribe",
+    apiModelId: "scribe_v3",
+    sttDelivery: "batch",
+    supportedLanguageCodes: buildCatalogLocaleCodesFromCapabilities(
+      "elevenlabs-scribe-v3",
+      "speech_to_text",
+    ),
+  },
+  {
+    id: "elevenlabs-v4-turbo",
+    providerId: "elevenlabs",
+    label: "Eleven v4 Turbo",
+    modelClass: "speech",
+    tasks: ["text_to_speech"],
+    io: { inputs: ["text"], outputs: ["audio"] },
+    status: "available",
+    apiSurface: "synthesize",
+    apiModelId: "eleven_v4_turbo",
+    supportedLanguageCodes: buildCatalogLocaleCodesFromCapabilities(
+      "elevenlabs-v4-turbo",
+      "text_to_speech",
+    ),
+  },
+  {
+    id: "elevenlabs-flash-v2-5",
+    providerId: "elevenlabs",
+    label: "Eleven Flash v2.5",
+    modelClass: "speech",
+    tasks: ["text_to_speech"],
+    io: { inputs: ["text"], outputs: ["audio"] },
+    status: "available",
+    apiSurface: "synthesize",
+    apiModelId: "eleven_flash_v2_5",
+    supportedLanguageCodes: buildCatalogLocaleCodesFromCapabilities(
+      "elevenlabs-flash-v2-5",
       "text_to_speech",
     ),
   },

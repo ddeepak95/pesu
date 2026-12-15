@@ -12,8 +12,8 @@ test("Google aliases have predictable precedence and optional keys are trimmed",
   assert.equal(providerKeys({ GOOGLE_GENERATIVE_AI_API_KEY: "  ", GEMINI_API_KEY: "abc" }).google, "abc");
   assert.deepEqual(providerKeys({
     GOOGLE_GENERATIVE_AI_API_KEY: "g", GEMINI_API_KEY: "ignored",
-    OPENAI_API_KEY: " o ", SARVAM_API_KEY: " s", CARTESIA_API_KEY: "c",
-  }), { google: "g", openai: "o", sarvam: "s", cartesia: "c" });
+    OPENAI_API_KEY: " o ", ELEVENLABS_API_KEY: " e ", SARVAM_API_KEY: " s", CARTESIA_API_KEY: "c",
+  }), { google: "g", openai: "o", elevenlabs: "e", sarvam: "s", cartesia: "c" });
 });
 
 test("Google defaults cover all compatible capabilities and inherited text functions", () => {
