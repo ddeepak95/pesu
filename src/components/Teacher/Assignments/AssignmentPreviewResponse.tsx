@@ -160,7 +160,8 @@ export default function AssignmentPreviewResponse({
     }
   }, [submissionId, restarting]);
 
-  const showTentativeNote = assignment.feedback_requires_approval ?? false;
+  const showTentativeNote = assignment.feedback_requires_approval &&
+    !(assignment.assessment_mode === "multimodal" && assignment.conversation_feedback_enabled === false);
 
   return (
     <StudentPreviewOverlay onExit={onExit} modal={!!initialPreviewSubmission} onRestart={onRestartPreview ?? handleRestart} restartDisabled={loading || !submissionId} restarting={restarting}>

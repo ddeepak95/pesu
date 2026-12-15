@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
       .eq("submission_questions.submission_id", submissionId)
       .eq("conversation_mode", "gemini-4-live-hands-free")
       .eq("stale", false)
-      .is("graded_at", null)
+      .is("completed_at", null).is("graded_at", null)
       .is("score", null)
       .maybeSingle(),
   ]);

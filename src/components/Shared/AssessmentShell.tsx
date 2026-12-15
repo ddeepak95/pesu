@@ -1,5 +1,6 @@
 "use client";
 
+import type { ConversationTurn } from "@/lib/multimodal/completion";
 import React, { useCallback, useRef } from "react";
 import { Question, BotPromptConfig } from "@/types/assignment";
 import { SubmissionAttempt } from "@/types/submission";
@@ -13,6 +14,8 @@ import {
   type AssessmentNavigationHandle,
 } from "@/components/Shared/AssessmentNavigation";
 import { QuestionCompletionPanel } from "@/components/Shared/QuestionCompletionPanel";
+import { feedbackLocale, feedbackVoice, feedbackNarrative } from "@/lib/feedbackSpeech";
+import { readFinishResponse } from "@/lib/multimodal/readFinishResponse";
 import { useActivityTracking } from "@/hooks/useActivityTracking";
 import { Loader2 } from "lucide-react";
 import { VoiceInputArea } from "@/components/Shared/AssessmentInputs/VoiceInputArea";
@@ -74,6 +77,7 @@ export interface AssessmentShellProps {
   evaluationPrompt?: string;
   experienceRatingEnabled?: boolean;
   experienceRatingRequired?: boolean;
+  conversationFeedbackEnabled?: boolean;
   feedbackRequiresApproval?: boolean;
   onClose?: () => void;
   /** When false (default), text inputs block paste/clipboard shortcuts */
@@ -139,6 +143,7 @@ export function AssessmentShell({
   evaluationPrompt,
   experienceRatingEnabled = false,
   experienceRatingRequired = false,
+  conversationFeedbackEnabled = true,
   feedbackRequiresApproval = false,
   onClose,
   allowCopyPaste = false,
@@ -160,9 +165,15 @@ export function AssessmentShell({
   const [evaluationFailure, setEvaluationFailure] = React.useState<{
     answerText: string;
     sessionId?: string;
+    turns?: ConversationTurn[];
     error: ClassifiedAiError;
   } | null>(null);
   const [showCompletion, setShowCompletion] = React.useState(false);
+  const [fresh, setFresh] = React.useState<{
+    id: string;
+    narrative: string;
+    nativeAudio?: Promise<Blob | null>;
+  }>();
   const [languageDisabled, setLanguageDisabled] = React.useState(false);
   const [navigationDisabled, setNavigationDisabled] = React.useState(false);
   const navigationRef = useRef<AssessmentNavigationHandle>(null);
@@ -196,12 +207,14 @@ export function AssessmentShell({
     seenAttemptsKey !== attemptsKey
   ) {
     setSeenAttemptsKey(attemptsKey);
+    setFresh(undefined);
     setShowCompletion(attempts.length > 0);
   }
 
   const maxAttemptsReached = maxAttempts != null && attempts.length >= maxAttempts;
 
   const isMultimodal = assessmentMode === "multimodal";
+  const feedbackEnabled = !isMultimodal || conversationFeedbackEnabled;
   const { data: multimodalSpeechModels } = useMultimodalSpeechModels(
     isMultimodal ? assignmentId : null,
   );
@@ -332,7 +345,7 @@ export function AssessmentShell({
 
 
   const handleEvaluate = useCallback(
-    async (answerText: string, sessionId?: string) => {
+    async (answerText: string, sessionId?: string, turns?: ConversationTurn[]) => {
       if (maxAttemptsReached) {
         showWarningToast(
           "You have reached the maximum number of attempts for this question.",
@@ -347,11 +360,11 @@ export function AssessmentShell({
       setEvaluationFailure(null);
 
       try {
-        const interpolatedEvalPrompt = buildEvaluationPrompt(answerText);
+        const interpolatedEvalPrompt = isMultimodal ? undefined : buildEvaluationPrompt(answerText);
 
         // Synchronous evaluation: the route persists the attempt (tentative when
         // approval is required, released otherwise) and returns the full attempt.
-        const response = await fetch("/api/evaluate", {
+        const response = await fetch(isMultimodal ? "/api/multimodal/finish" : "/api/evaluate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -359,7 +372,7 @@ export function AssessmentShell({
             questionOrder: question.order,
             questionId: question.id,
             ...(sessionId && { sessionId }),
-            answerText,
+            ...(turns ? { turns } : { answerText }),
             questionPrompt: question.prompt,
             rubric: question.rubric,
             language,
@@ -370,7 +383,6 @@ export function AssessmentShell({
             ...(interpolatedEvalPrompt && {
               custom_evaluation_prompt: interpolatedEvalPrompt,
             }),
-            ...(feedbackRequiresApproval && { feedback_requires_approval: true }),
           }),
         });
 
@@ -391,15 +403,20 @@ export function AssessmentShell({
           throw err;
         }
 
-        const result = await response.json();
+        const result = await readFinishResponse(response);
         const newAttempt = result.attempt as SubmissionAttempt;
         if (!newAttempt) throw new Error("No attempt data received from evaluation API");
+        setFresh(isMultimodal && !result.reopened ? {
+          id: newAttempt.id,
+          narrative: feedbackNarrative(newAttempt.feedback_doc, newAttempt.feedback),
+          nativeAudio: result.nativeAudio,
+        } : undefined);
 
         // Optimistically append the new attempt; default selection = last (this one).
         attemptsQuery.mutate(
           (prev) => ({
-            attempts: [...(prev?.attempts ?? []), newAttempt],
-            selectedAttemptId: newAttempt.id,
+            attempts: [...(prev?.attempts ?? []).filter((a) => a.id !== newAttempt.id), newAttempt],
+            selectedAttemptId: newAttempt.score == null ? prev?.selectedAttemptId ?? null : newAttempt.id,
             released: newAttempt.released,
             nextAttemptNumber: Math.max(
               prev?.nextAttemptNumber ?? 1,
@@ -429,10 +446,10 @@ export function AssessmentShell({
         // Show the in-place retry card; the answer is preserved by the input
         // area's own state. Suppress the duplicate toast for retryable errors
         // (the card replaces it); keep it for positively-permanent failures.
-        setEvaluationFailure({ answerText, sessionId, error: classified });
+        setEvaluationFailure({ answerText, sessionId, turns, error: classified });
         if (!classified.retryable) {
           showErrorToast(
-            `Failed to evaluate your answer: ${classified.message}`,
+            feedbackEnabled ? `Failed to evaluate your answer: ${classified.message}` : "Could not save your conversation.",
           );
         }
         // Keep the re-throw so input areas retain their answer-preservation.
@@ -442,9 +459,9 @@ export function AssessmentShell({
       }
     },
     [
-      maxAttemptsReached, buildEvaluationPrompt, question,
+      isMultimodal, maxAttemptsReached, buildEvaluationPrompt, question,
       sharedContext, language, submissionId, onAnswerSave,
-      logEvent, onAttemptCreated, feedbackRequiresApproval,
+      logEvent, onAttemptCreated, feedbackEnabled,
       attemptsQuery, fileSubmissionsContent, effectiveSupportLanguage,
     ],
   );
@@ -454,7 +471,7 @@ export function AssessmentShell({
   const retryEvaluation = useCallback(() => {
     const failed = evaluationFailure;
     if (!failed || isEvaluating) return;
-    void handleEvaluate(failed.answerText, failed.sessionId).catch(() => {});
+    void handleEvaluate(failed.answerText, failed.sessionId, failed.turns).catch(() => {});
   }, [evaluationFailure, isEvaluating, handleEvaluate]);
 
   const handleSaveAndNavigate = (action: "previous" | "next") => {
@@ -473,6 +490,8 @@ export function AssessmentShell({
   };
 
   const latestAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : null;
+  const justFinished = !!fresh && fresh.id === latestAttempt?.id &&
+    fresh.narrative === feedbackNarrative(latestAttempt.feedback_doc, latestAttempt.feedback);
   const remainingAttempts = maxAttempts ? maxAttempts - attempts.length : null;
 
   const tabTrackingInputsActive =
@@ -522,6 +541,7 @@ export function AssessmentShell({
     attempts,
     nextAttemptNumber: attemptsQuery.data?.nextAttemptNumber ?? attempts.length + 1,
     isEvaluating,
+    feedbackEnabled,
     onSubmitForEvaluation: handleEvaluate,
     onLanguageDisabledChange: setLanguageDisabled,
     onNavigationDisabledChange: setNavigationDisabled,
@@ -541,7 +561,6 @@ export function AssessmentShell({
 
   const trackingContextValue = React.useMemo(
     () => ({
-      trackFeedbackOpened: () => logEvent("feedback_view_clicked"),
       trackFinishMarkCompleteClicked: () =>
         logEvent("finish_mark_complete_clicked"),
     }),
@@ -589,6 +608,19 @@ export function AssessmentShell({
             </div>
           ) : showCompletion && latestAttempt ? (
             <QuestionCompletionPanel
+              key={latestAttempt.id}
+              playback={isMultimodal && feedbackEnabled ? {
+                attemptId: latestAttempt.id,
+                submissionId,
+                saved: !justFinished && !!latestAttempt.has_feedback_audio,
+                autoplay: justFinished,
+                nativeAudio: justFinished ? fresh.nativeAudio : undefined,
+              } : undefined}
+              feedbackVoice={isMultimodal && feedbackEnabled ? feedbackVoice(
+                assignmentId,
+                multimodalSpeechModels,
+                latestAttempt.feedback_doc?.locale ?? feedbackLocale(activityType, language, effectiveSupportLanguage),
+              ) : undefined}
               attempt={latestAttempt}
               attempts={attempts}
               selectedAttemptNumber={selectedAttemptNumber}
@@ -597,7 +629,7 @@ export function AssessmentShell({
               useStarDisplay={useStarDisplay}
               starScale={starScale}
               onNext={() => handleSaveAndNavigate("next")}
-              onTryAgain={() => setShowCompletion(false)}
+              onTryAgain={() => { setFresh(undefined); setShowCompletion(false); }}
               onFinish={() => navigationRef.current?.triggerFinish()}
               remainingAttempts={remainingAttempts}
               isLastQuestion={isLastQuestion}
@@ -675,13 +707,13 @@ export function AssessmentShell({
                 <div className="mt-3">
                   <RetryErrorCard
                     variant="block"
-                    message={userFacingAiMessage(evaluationFailure.error.code)}
-                    detail={evaluateErrorDetail(
+                    message={feedbackEnabled ? userFacingAiMessage(evaluationFailure.error.code) : "Could not save your conversation."}
+                    detail={!feedbackEnabled ? undefined : evaluateErrorDetail(
                       evaluationFailure.error.code,
                       evaluationFailure.error.retryable,
                     )}
                     retryable={evaluationFailure.error.retryable}
-                    retryLabel={AI_SURFACE_COPY.evaluate.retryLabel}
+                    retryLabel={feedbackEnabled ? AI_SURFACE_COPY.evaluate.retryLabel : "Retry saving"}
                     onRetry={retryEvaluation}
                     disabled={isEvaluating}
                     countdownMs={evaluationFailure.error.retryAfterMs}

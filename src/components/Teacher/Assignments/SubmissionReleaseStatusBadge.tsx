@@ -46,7 +46,7 @@ export function SubmissionReleaseStatusBadge({
   if (!data) return null;
 
   const attemptedQuestions = data.questions.filter((q) =>
-    q.attempts.some((a) => !a.stale),
+    q.attempts.some((a) => !a.stale && a.score != null),
   );
   if (attemptedQuestions.length === 0) return null;
 

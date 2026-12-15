@@ -32,14 +32,23 @@ test("Google defaults cover all compatible capabilities and inherited text funct
   assert.equal(conversationMode(state.functions.realtime_dialogue), GEMINI_LIVE_MODEL);
 });
 
-test("local recording is opt-in and hosted defaults are compatible", () => {
-  const local = { ...process.env, NEXT_PUBLIC_USE_LOCAL_SUPABASE: "true", AUDIO_RECORDING_STORAGE_ENABLED: undefined };
-  assert.equal(recordingStorageEnabled(local), false);
-  assert.equal(recordingStorageEnabled({ ...local, NEXT_PUBLIC_USE_LOCAL_SUPABASE: "false" }), true);
-  const enabled = { ...local, AUDIO_RECORDING_STORAGE_ENABLED: "true", FIREBASE_STORAGE_BUCKET: "bucket" };
+test("recording follows Firebase configuration independently of the Supabase target", () => {
+  for (const target of ["true", "false"]) {
+    const env = { NODE_ENV: "test" as const, NEXT_PUBLIC_USE_LOCAL_SUPABASE: target };
+    const configured = { ...env, FIREBASE_STORAGE_BUCKET: "bucket", FIREBASE_SERVICE_ACCOUNT_BASE64: "configured" };
+    assert.equal(recordingStorageEnabled(env), false);
+    assert.equal(recordingStorageEnabled(configured), true);
+    assert.equal(recordingStorageEnabled({ ...configured, FIREBASE_STORAGE_BUCKET: " " }), false);
+    assert.equal(recordingStorageEnabled({ ...configured, FIREBASE_SERVICE_ACCOUNT_BASE64: "" }), false);
+    assert.equal(recordingStorageEnabled({ ...configured, AUDIO_RECORDING_STORAGE_ENABLED: "false" }), false);
+  }
+});
+
+test("explicit recording enablement validates required configuration", () => {
+  const enabled = { NODE_ENV: "test" as const, AUDIO_RECORDING_STORAGE_ENABLED: "true", FIREBASE_STORAGE_BUCKET: "bucket" };
   assert.throws(() => recordingStorageEnabled({ ...enabled, FIREBASE_SERVICE_ACCOUNT_BASE64: "" }), /FIREBASE/);
   assert.equal(recordingStorageEnabled({ ...enabled, FIREBASE_SERVICE_ACCOUNT_BASE64: "configured" }), true);
-  assert.throws(() => recordingStorageEnabled({ ...local, AUDIO_RECORDING_STORAGE_ENABLED: "yes" }), /true or false/);
+  assert.throws(() => recordingStorageEnabled({ ...enabled, AUDIO_RECORDING_STORAGE_ENABLED: "yes" }), /true or false/);
 });
 
 test("setup rejects hosted targets before Docker or database access", () => {

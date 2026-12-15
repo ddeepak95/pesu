@@ -110,6 +110,7 @@ export async function resolveMeteredLive(context: AiCallContext) {
         Parameters<typeof runGeminiLiveTurn>[0],
         "apiKey" | "onTranscript"
       > & {
+        onInvocation?: (id: string | null) => void;
         onTranscript: (
           text: string,
           invocationId: string | null,
@@ -136,6 +137,7 @@ export async function resolveMeteredLive(context: AiCallContext) {
         },
       });
       try {
+        input.onInvocation?.(invocationId);
         const result = await runGeminiLiveTurn({
           ...input,
           apiKey,

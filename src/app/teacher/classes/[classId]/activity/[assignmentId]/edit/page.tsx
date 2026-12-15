@@ -72,6 +72,7 @@ export default function EditAssignmentPage() {
   >(undefined);
   const [experienceRatingEnabled, setExperienceRatingEnabled] = useState<boolean>(false);
   const [experienceRatingRequired, setExperienceRatingRequired] = useState<boolean>(false);
+  const [conversationFeedbackEnabled, setConversationFeedbackEnabled] = useState(true);
   const [feedbackRequiresApproval, setFeedbackRequiresApproval] = useState<boolean>(false);
   const [batchGradeRelease, setBatchGradeRelease] = useState<boolean>(false);
   const [allowCopyPaste, setAllowCopyPaste] = useState(false);
@@ -134,6 +135,7 @@ export default function EditAssignmentPage() {
     setExperienceRatingRequired(
       assignmentData.experience_rating_required ?? false
     );
+    setConversationFeedbackEnabled(assignmentData.conversation_feedback_enabled ?? true);
     setFeedbackRequiresApproval(
       assignmentData.feedback_requires_approval ?? false
     );
@@ -209,6 +211,7 @@ export default function EditAssignmentPage() {
     feedback_focus: data.feedbackFocus ?? null,
     experience_rating_enabled: data.experienceRatingEnabled ?? false,
     experience_rating_required: data.experienceRatingRequired ?? false,
+    conversation_feedback_enabled: data.conversationFeedbackEnabled ?? true,
     feedback_requires_approval: data.feedbackRequiresApproval ?? false,
     batch_grade_release: data.batchGradeRelease ?? false,
     allow_copy_paste: data.allowCopyPaste ?? false,
@@ -295,6 +298,7 @@ export default function EditAssignmentPage() {
           initialFeedbackFocus={feedbackFocus}
           initialExperienceRatingEnabled={experienceRatingEnabled}
           initialExperienceRatingRequired={experienceRatingRequired}
+          initialConversationFeedbackEnabled={conversationFeedbackEnabled}
           initialFeedbackRequiresApproval={feedbackRequiresApproval}
           initialBatchGradeRelease={batchGradeRelease}
           initialAllowCopyPaste={allowCopyPaste}

@@ -22,7 +22,7 @@ Paste the key at the hidden prompt. Alternatively set `GOOGLE_GENERATIVE_AI_API_
 2. [Open Why Do We Forget?](http://localhost:3000/student/classes/seedc001/activity/demoa001) in **Introduction to AI-Assisted Learning**. Click **Start Activity**.
 3. Allow microphone access, speak and send your answer, or type it. Select **Finish & Evaluate** for feedback. Use **Finish & Mark Complete** to complete the activity.
 
-Audio goes to Google for processing. Local setup saves transcripts and grades in Supabase and skips recording uploads. [Enable recording storage later](DEVELOPMENT_SETUP.md#optional-recording-storage).
+Audio goes to Google for processing. Local setup saves transcripts and grades in Supabase. Recording uploads are automatic when Firebase storage is configured, unless explicitly disabled. [Configure recording storage](DEVELOPMENT_SETUP.md#optional-recording-storage).
 
 Use separate browser profiles or sign out between roles. All three local accounts start with the same password above.
 

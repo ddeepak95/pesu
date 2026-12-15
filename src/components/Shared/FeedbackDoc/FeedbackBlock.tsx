@@ -11,7 +11,7 @@ export interface FeedbackBlockProps {
  * Renders one block of the feedback doc. Switched on `kind` exactly like
  * ActionCard; `default: return null` keeps the renderer forward-compatible if a
  * newer doc carries a block kind this client doesn't know. (The rubric breakdown
- * is not a block — FeedbackDocView appends it from rubric_scores.)
+ * is not a block — AttemptFeedbackView renders it separately from rubric_scores.)
  */
 export function FeedbackBlock({ block }: FeedbackBlockProps) {
   switch (block.kind) {

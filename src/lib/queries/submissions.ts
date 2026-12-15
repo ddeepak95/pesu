@@ -421,7 +421,7 @@ export async function getQuestionsWithAttempts(
   const { data, error } = await supabase
     .from("submission_questions")
     .select(
-      "question_id, submission_attempts!submission_attempts_submission_question_id_fkey(stale, graded_at, score)"
+      "question_id, submission_attempts!submission_attempts_submission_question_id_fkey(stale, completed_at, score)"
     )
     .eq("submission_id", submissionId);
 
@@ -431,12 +431,12 @@ export async function getQuestionsWithAttempts(
   for (const q of data as {
     question_id: string;
     submission_attempts:
-      | { stale: boolean; graded_at: string | null; score: number | string | null }[]
+      | { stale: boolean; completed_at: string | null; score: number | string | null }[]
       | null;
   }[]) {
     if (
       (q.submission_attempts ?? []).some(
-        (a) => !a.stale && (a.graded_at != null || a.score != null)
+        (a) => !a.stale && (a.completed_at != null || a.score != null)
       )
     ) {
       result.add(q.question_id);
@@ -459,9 +459,10 @@ interface RawAttemptRow {
   score: number | string | null;
   feedback: string | null;
   feedback_doc: unknown;
+  has_feedback_audio: boolean;
   rubric_scores: RubricScore[] | null;
   created_at: string;
-  graded_at: string | null;
+  completed_at: string | null;
 }
 
 function mapAttemptRow(row: RawAttemptRow, released: boolean): NormalizedAttempt {
@@ -474,6 +475,7 @@ function mapAttemptRow(row: RawAttemptRow, released: boolean): NormalizedAttempt
     score: row.score == null ? null : Number(row.score),
     feedback: row.feedback,
     feedback_doc: validateFeedbackDoc(row.feedback_doc),
+    has_feedback_audio: row.has_feedback_audio,
     rubric_scores: row.rubric_scores ?? null,
     created_at: row.created_at,
     released,
@@ -532,7 +534,7 @@ export async function getQuestionAttemptsNormalized(
   const { data: question, error } = await supabase
     .from("submission_questions")
     .select(
-      "id, selected_attempt_id, submission_attempts!submission_attempts_submission_question_id_fkey(id, submission_question_id, attempt_number, max_score, stale, score, feedback, feedback_doc, rubric_scores, created_at, graded_at)"
+      "id, selected_attempt_id, submission_attempts!submission_attempts_submission_question_id_fkey(id, submission_question_id, attempt_number, max_score, stale, score, feedback, feedback_doc, has_feedback_audio, rubric_scores, created_at, completed_at)"
     )
     .eq("submission_id", submissionId)
     .eq("question_id", questionId)
@@ -557,7 +559,7 @@ export async function getQuestionAttemptsNormalized(
     allRows.reduce((max, r) => Math.max(max, r.attempt_number), 0) + 1;
   // An in-progress (ungraded) attempt never counts as "attempted" — see the
   // transition-safe gate in recompute_submission_rollups.
-  let rows = allRows.filter((r) => r.graded_at != null || r.score != null);
+  let rows = allRows.filter((r) => r.completed_at != null || r.score != null);
   if (excludeStale) rows = rows.filter((r) => !r.stale);
   rows.sort((a, b) => a.attempt_number - b.attempt_number);
 
@@ -627,7 +629,7 @@ interface RawTeacherAttemptRow {
   feedback: string | null;
   feedback_doc: unknown;
   rubric_scores: RubricScore[] | null;
-  graded_at: string | null;
+  completed_at: string | null;
   attempt_ai_evaluations:
     | { ai_score: number | string | null; ai_feedback: string | null; ai_feedback_doc: unknown; ai_rubric_scores: RubricScore[] | null }
     | { ai_score: number | string | null; ai_feedback: string | null; ai_feedback_doc: unknown; ai_rubric_scores: RubricScore[] | null }[]
@@ -681,7 +683,7 @@ export async function getSubmissionGrading(
     .select(
       "id, question_order, question_id, selected_attempt_id, released_score, " +
         "submission_attempts!submission_attempts_submission_question_id_fkey(" +
-        "id, attempt_number, max_score, stale, score, feedback, feedback_doc, rubric_scores, graded_at, " +
+        "id, attempt_number, max_score, stale, score, feedback, feedback_doc, rubric_scores, completed_at, " +
         "attempt_ai_evaluations(ai_score, ai_feedback, ai_feedback_doc, ai_rubric_scores), " +
         "attempt_grade_drafts(draft_score, draft_feedback, draft_feedback_doc, draft_rubric_scores)), " +
         "submission_question_reviews(id, reviewed_at, reviewed_by)"
@@ -698,7 +700,7 @@ export async function getSubmissionGrading(
     (data ?? []) as unknown as RawTeacherQuestionRow[]
   ).map((q) => {
     const attempts = (q.submission_attempts ?? [])
-      .filter((a) => a.graded_at != null || a.score != null)
+      .filter((a) => a.completed_at != null || a.score != null)
       .slice()
       .sort((a, b) => a.attempt_number - b.attempt_number)
       .map((a) => {

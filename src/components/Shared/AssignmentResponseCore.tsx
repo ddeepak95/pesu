@@ -627,6 +627,7 @@ export default function AssignmentResponseCore({
           experienceRatingRequired={
             assignmentData.experience_rating_required ?? false
           }
+          conversationFeedbackEnabled={assignmentData.conversation_feedback_enabled ?? true}
           feedbackRequiresApproval={
             assignmentData.feedback_requires_approval ?? false
           }

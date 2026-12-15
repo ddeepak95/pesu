@@ -193,8 +193,8 @@ async function main() {
         path,
         size: meta.size,
         md5: meta.md5,
-        // voice recordings are makePublic()'d by the writers; everything else is private
-        access: path.startsWith("voice-recordings/") ? "public" : "private",
+        // Only legacy recordings used public object ACLs.
+        access: path.startsWith("voice-recordings/") && !path.includes("/private/") ? "public" : "private",
         downloadedTo: `gcs/${path}`,
       });
       done++;

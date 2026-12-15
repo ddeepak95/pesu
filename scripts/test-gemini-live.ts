@@ -112,6 +112,7 @@ for (const scenario of ["normal", "silence", "disconnect"] as const) {
       socket.on("message", (raw) => {
         const frame = JSON.parse(raw.toString());
         if (frame.setup) {
+          assert.deepEqual(frame.setup.contextWindowCompression, { slidingWindow: {} });
           assert.equal(
             frame.setup.historyConfig.initialHistoryInClientContent,
             true,

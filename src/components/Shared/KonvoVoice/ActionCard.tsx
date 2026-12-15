@@ -12,11 +12,8 @@ import {
   userFacingAiMessage,
 } from "@/lib/ai/errorMessages";
 
-export interface TtsConfig {
-  ttsModelId: string;
-  assignmentId: string;
-  language: string;
-}
+import type { TtsConfig } from "@/lib/konvo-voice/speech/requestSpeechAudio";
+export type { TtsConfig };
 
 function ActionSkeleton({ kind }: { kind: ActionKind }) {
   const label =

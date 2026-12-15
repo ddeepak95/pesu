@@ -231,6 +231,7 @@ interface AssignmentFormProps {
   initialFeedbackFocus?: FeedbackFocusArea[];
   initialExperienceRatingEnabled?: boolean;
   initialExperienceRatingRequired?: boolean;
+  initialConversationFeedbackEnabled?: boolean;
   initialFeedbackRequiresApproval?: boolean;
   initialBatchGradeRelease?: boolean;
   initialAllowCopyPaste?: boolean;
@@ -283,6 +284,7 @@ export interface AssignmentFormSubmitData {
   feedbackFocus?: FeedbackFocusArea[];
   experienceRatingEnabled?: boolean;
   experienceRatingRequired?: boolean;
+  conversationFeedbackEnabled?: boolean;
   feedbackRequiresApproval?: boolean;
   batchGradeRelease?: boolean;
   allowCopyPaste?: boolean;
@@ -343,6 +345,7 @@ export default function AssignmentForm({
   initialFeedbackFocus,
   initialExperienceRatingEnabled = false,
   initialExperienceRatingRequired = false,
+  initialConversationFeedbackEnabled = true,
   initialFeedbackRequiresApproval = false,
   initialBatchGradeRelease = false,
   initialAllowCopyPaste = false,
@@ -576,6 +579,7 @@ export default function AssignmentForm({
   const [experienceRatingRequired, setExperienceRatingRequired] = useState(
     initialExperienceRatingRequired,
   );
+  const [conversationFeedbackEnabled, setConversationFeedbackEnabled] = useState(initialConversationFeedbackEnabled);
   const [feedbackRequiresApproval, setFeedbackRequiresApproval] = useState(
     initialFeedbackRequiresApproval,
   );
@@ -1018,6 +1022,7 @@ export default function AssignmentForm({
       experienceRatingRequired: experienceRatingEnabled
         ? experienceRatingRequired
         : false,
+      conversationFeedbackEnabled,
       feedbackRequiresApproval,
       batchGradeRelease: feedbackRequiresApproval ? batchGradeRelease : false,
       allowCopyPaste: integritySettings.allowCopyPaste,
@@ -1478,6 +1483,8 @@ export default function AssignmentForm({
             className={mode === "view" ? "" : "pt-6"}
           >
             <MoreOptionsGeneral
+              conversationFeedbackEnabled={currentAssessmentMode === "multimodal" ? conversationFeedbackEnabled : undefined}
+              setConversationFeedbackEnabled={setConversationFeedbackEnabled}
               maxAttempts={maxAttempts}
               setMaxAttempts={setMaxAttempts}
               requireAllAttempts={requireAllAttempts}

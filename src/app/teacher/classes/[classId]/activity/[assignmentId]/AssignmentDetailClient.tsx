@@ -80,6 +80,7 @@ function buildAssignmentFormViewProps(assignmentData: Assignment) {
       assignmentData.experience_rating_enabled ?? false,
     initialExperienceRatingRequired:
       assignmentData.experience_rating_required ?? false,
+    initialConversationFeedbackEnabled: assignmentData.conversation_feedback_enabled ?? true,
     initialFeedbackRequiresApproval:
       assignmentData.feedback_requires_approval ?? false,
     initialBatchGradeRelease: assignmentData.batch_grade_release ?? false,

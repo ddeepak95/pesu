@@ -6,8 +6,14 @@ import { feedbackDocHasContent } from "@/types/feedbackDoc";
 import { getScoreColor, getScoreBgColor, formatPoints } from "@/lib/utils/scoreDisplay";
 import { FeedbackDocView } from "@/components/Shared/FeedbackDoc/FeedbackDocView";
 import { RubricBreakdown } from "@/components/Shared/FeedbackDoc/RubricBreakdown";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { FeedbackAudioPlayer, type FeedbackPlayback } from "./FeedbackAudioPlayer";
+import { feedbackNarrative } from "@/lib/feedbackSpeech";
+import type { TtsConfig } from "@/lib/konvo-voice/speech/requestSpeechAudio";
 
 export interface AttemptFeedbackViewProps {
+  playback?: FeedbackPlayback;
+  voice?: TtsConfig;
   score: number;
   maxScore: number;
   feedback?: string | null;
@@ -21,6 +27,8 @@ export interface AttemptFeedbackViewProps {
 }
 
 export function AttemptFeedbackView({
+  voice,
+  playback,
   score,
   maxScore,
   feedback,
@@ -33,6 +41,7 @@ export function AttemptFeedbackView({
   const scorePercentage = maxScore > 0 ? (score / maxScore) * 100 : 0;
 
   const hasDoc = feedbackDocHasContent(feedbackDoc);
+  const narrative = feedbackNarrative(feedbackDoc, feedback);
   const hasRubric = !!rubricScores && rubricScores.length > 0;
   const hasFeedback = hasDoc || feedback || hasRubric;
 
@@ -57,32 +66,35 @@ export function AttemptFeedbackView({
         </div>
       )}
 
-      {hasDoc ? (
-        // Structured document path. The doc's `rubric` block (or the trailing
-        // fallback) renders the rubric breakdown, so we don't render it again.
-        <FeedbackDocView
-          doc={feedbackDoc!}
-          rubricScores={rubricScores}
-          useStarDisplay={useStarDisplay}
-          starScale={starScale}
-          fallbackText={feedback}
+      {playback && narrative && (voice || playback.saved || playback.nativeAudio) && (
+        <FeedbackAudioPlayer
+          key={JSON.stringify([playback.attemptId, voice?.ttsModelId, voice?.language, narrative])}
+          config={voice}
+          text={narrative}
+          playback={playback}
         />
-      ) : (
-        // Legacy plain-text path.
-        <>
-          {feedback && (
-            <div className="p-3 bg-muted/50 rounded-md">
-              <p className="text-sm whitespace-pre-wrap">{feedback}</p>
-            </div>
-          )}
-          {hasRubric && (
-            <RubricBreakdown
-              rubricScores={rubricScores!}
-              useStarDisplay={useStarDisplay}
-              starScale={starScale}
-            />
-          )}
-        </>
+      )}
+      {hasDoc ? (
+        <FeedbackDocView doc={feedbackDoc!} fallbackText={feedback} />
+      ) : feedback ? (
+        <p className="whitespace-pre-wrap rounded-md bg-muted/50 p-3 text-sm">{feedback}</p>
+      ) : null}
+      {hasRubric && (
+        <Accordion type="single" collapsible>
+          <AccordionItem value="rubric" className="rounded-lg border">
+            <AccordionTrigger className="px-4 py-3 text-sm font-medium hover:no-underline">
+              Rubric breakdown
+            </AccordionTrigger>
+            <AccordionContent className="px-4 pb-4">
+              <RubricBreakdown
+                heading={null}
+                rubricScores={rubricScores!}
+                useStarDisplay={useStarDisplay}
+                starScale={starScale}
+              />
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
       )}
     </div>
   );

@@ -39,6 +39,8 @@ interface MoreOptionsGeneralProps {
   setExperienceRatingEnabled: (enabled: boolean) => void;
   experienceRatingRequired: boolean;
   setExperienceRatingRequired: (required: boolean) => void;
+  conversationFeedbackEnabled?: boolean;
+  setConversationFeedbackEnabled: (enabled: boolean) => void;
   feedbackRequiresApproval: boolean;
   setFeedbackRequiresApproval: (requires: boolean) => void;
   batchGradeRelease: boolean;
@@ -79,6 +81,8 @@ export function MoreOptionsGeneral({
   setExperienceRatingEnabled,
   experienceRatingRequired,
   setExperienceRatingRequired,
+  conversationFeedbackEnabled,
+  setConversationFeedbackEnabled,
   feedbackRequiresApproval,
   setFeedbackRequiresApproval,
   batchGradeRelease,
@@ -215,7 +219,7 @@ export function MoreOptionsGeneral({
           )}
         </div>
 
-        {/* Star Display */}
+        {conversationFeedbackEnabled !== false && (
         <div className="space-y-3 p-3 border rounded-md bg-muted/30">
           <div className="flex items-center space-x-2">
             <Checkbox
@@ -259,6 +263,7 @@ export function MoreOptionsGeneral({
             </div>
           )}
         </div>
+        )}
         </div>
       </SettingsCard>
 
@@ -313,7 +318,24 @@ export function MoreOptionsGeneral({
           )}
         </div>
 
-        {/* Feedback Approval */}
+        {conversationFeedbackEnabled !== undefined && (
+          <div className="flex items-center space-x-2 p-3 border rounded-md bg-muted/30">
+            <Checkbox
+              id="conversationFeedbackEnabled"
+              checked={conversationFeedbackEnabled}
+              onCheckedChange={(checked) => setConversationFeedbackEnabled(checked === true)}
+              disabled={effectiveDisabled}
+            />
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="conversationFeedbackEnabled" className="text-sm font-medium cursor-pointer">
+                Generate feedback and scores
+              </Label>
+              <InfoTooltip text="Turn off to save completed conversations without AI grading. Attempts still count toward completion." />
+            </div>
+          </div>
+        )}
+
+        {conversationFeedbackEnabled !== false && (
         <div className="space-y-3 p-3 border rounded-md bg-muted/30">
           <div className="flex items-center space-x-2">
             <Checkbox
@@ -363,6 +385,7 @@ export function MoreOptionsGeneral({
             </div>
           )}
         </div>
+        )}
         </div>
       </SettingsCard>
 

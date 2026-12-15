@@ -1,12 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import type { TtsConfig } from "@/lib/konvo-voice/speech/requestSpeechAudio";
 import { SubmissionAttempt } from "@/types/submission";
 import { StarRatingDisplay } from "@/components/StarRatingDisplay";
 import { FinishAssessmentButton } from "@/components/Shared/FinishAssessmentButton";
@@ -14,9 +9,11 @@ import { AttemptFeedbackView } from "@/components/Shared/AttemptFeedbackView";
 import { FeedbackTentativeBanner } from "@/components/Shared/FeedbackTentativeBanner";
 import { getScoreColor, getScoreBgColor, formatPoints } from "@/lib/utils/scoreDisplay";
 import { CheckCircle2 } from "lucide-react";
-import { useAssessmentTracking } from "@/contexts/AssessmentTrackingContext";
+import type { FeedbackPlayback } from "./FeedbackAudioPlayer";
 
 interface QuestionCompletionPanelProps {
+  playback?: FeedbackPlayback;
+  feedbackVoice?: TtsConfig;
   attempt: SubmissionAttempt;
   /** All non-stale attempts for this question (drives the counted-attempt selector). */
   attempts?: SubmissionAttempt[];
@@ -44,6 +41,8 @@ interface QuestionCompletionPanelProps {
 }
 
 export function QuestionCompletionPanel({
+  feedbackVoice,
+  playback,
   attempt,
   attempts = [],
   selectedAttemptNumber = null,
@@ -60,14 +59,13 @@ export function QuestionCompletionPanel({
   contentItemId,
   tentative = false,
 }: QuestionCompletionPanelProps) {
-  const { trackFeedbackOpened } = useAssessmentTracking();
   const score = attempt.score ?? 0;
   const scorePercentage = attempt.max_score > 0 ? (score / attempt.max_score) * 100 : 0;
   // Retry depends only on remaining attempts — it is no longer gated on pending review.
   const canTryAgain = remainingAttempts === null || remainingAttempts > 0;
 
-  const showSelector =
-    selectionEditable && !!onSelectAttempt && attempts.length >= 2;
+  const gradedAttempts = attempts.filter((a) => a.score != null);
+  const showSelector = selectionEditable && !!onSelectAttempt && gradedAttempts.length >= 2;
 
   return (
     <div className="flex flex-col items-center gap-5 py-8">
@@ -79,6 +77,7 @@ export function QuestionCompletionPanel({
         </div>
       </div>
 
+      {attempt.score != null && (<>
       {/* Score / Rating — shown openly, including tentative results. */}
       <div className="flex flex-col items-center gap-1">
         <h6 className="text-sm text-muted-foreground">
@@ -109,36 +108,20 @@ export function QuestionCompletionPanel({
       {/* Feedback section */}
       <div className="w-full max-w-xl space-y-3">
         {tentative && <FeedbackTentativeBanner />}
-        {(attempt.feedback ||
-          attempt.feedback_doc ||
-          (attempt.rubric_scores && attempt.rubric_scores.length > 0)) && (
-          <Accordion
-            type="single"
-            collapsible
-            onValueChange={(value) => {
-              if (value === "feedback") trackFeedbackOpened();
-            }}
-          >
-            <AccordionItem value="feedback" className="border rounded-lg">
-              <AccordionTrigger className="px-4 py-3 hover:no-underline">
-                <span className="text-sm font-medium">View Feedback</span>
-              </AccordionTrigger>
-              <AccordionContent className="px-4 pb-4 space-y-3">
-                <AttemptFeedbackView
-                  score={score}
-                  maxScore={attempt.max_score}
-                  feedback={attempt.feedback}
-                  feedbackDoc={attempt.feedback_doc}
-                  rubricScores={attempt.rubric_scores}
-                  useStarDisplay={useStarDisplay}
-                  starScale={starScale}
-                  showScoreSummary={false}
-                />
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
-        )}
+        <AttemptFeedbackView
+          playback={playback}
+          voice={feedbackVoice}
+          score={score}
+          maxScore={attempt.max_score}
+          feedback={attempt.feedback}
+          feedbackDoc={attempt.feedback_doc}
+          rubricScores={attempt.rubric_scores}
+          useStarDisplay={useStarDisplay}
+          starScale={starScale}
+        />
       </div>
+
+      </>)}
 
       {/* Counted-attempt selector (only before finishing, with >1 attempt) */}
       {showSelector && (
@@ -147,7 +130,7 @@ export function QuestionCompletionPanel({
             Which attempt should count toward your grade?
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {attempts.map((a) => {
+            {gradedAttempts.map((a) => {
               const selected = a.attempt_number === selectedAttemptNumber;
               return (
                 <Button

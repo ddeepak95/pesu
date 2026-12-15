@@ -33,6 +33,7 @@ interface Props {
   allowCopyPaste?: boolean;
   disabled: boolean;
   isEvaluating: boolean;
+  feedbackEnabled: boolean;
   onMicPending?: (pending: boolean) => void;
   onActive?: (active: boolean) => void;
   onNavigationDisabled?: (disabled: boolean) => void;
@@ -129,7 +130,7 @@ export function RealtimeConversation(props: Props) {
     let capture: RealtimeAudio | undefined;
     let completed = false;
     try {
-      capture = new RealtimeAudio(setSpeaking, Boolean(props.onRecording));
+      capture = new RealtimeAudio(setSpeaking, true);
       audio.current = capture;
       const session = directConversation(
         {
@@ -194,17 +195,17 @@ export function RealtimeConversation(props: Props) {
             };
             if (event.final && !event.typed) {
               const blob = capture?.recording(event.id, event.role);
-              if (blob && props.onRecording && !clips.current.has(event.id)) {
+              if (blob && !clips.current.has(event.id)) {
                 clips.current.set(event.id, URL.createObjectURL(blob));
-                const upload = props.onRecording(
+                const upload = props.onRecording?.(
                   event.role,
                   event.id,
                   blob,
                   event.content,
                   Boolean(event.interrupted),
                 );
-                uploads.current.add(upload);
-                void upload.then(
+                if (upload) uploads.current.add(upload);
+                void upload?.then(
                   () => uploads.current.delete(upload),
                   () => uploads.current.delete(upload),
                 );
@@ -322,7 +323,7 @@ export function RealtimeConversation(props: Props) {
             ]);
           } else {
             setError(
-              "There is no student response to evaluate yet. Reconnect and speak, type, or answer a question.",
+              "There is no student response to save yet. Reconnect and speak, type, or answer a question.",
             );
           }
         }
@@ -526,7 +527,7 @@ export function RealtimeConversation(props: Props) {
               {status === "ending" && (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               )}
-              Finish &amp; Evaluate
+              {props.feedbackEnabled ? "Finish & Evaluate" : "Finish"}
             </Button>
           </div>
         </>
@@ -540,7 +541,7 @@ export function RealtimeConversation(props: Props) {
         <div role="status" className="absolute inset-0 z-20">
           <EvaluatingIndicator
             message={
-              props.isEvaluating ? undefined : "Finishing your conversation…"
+              props.isEvaluating && props.feedbackEnabled ? undefined : "Finishing your conversation…"
             }
           />
         </div>

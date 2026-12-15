@@ -37,11 +37,11 @@ For optional local Google sign-in create an OAuth web client with callback `http
 
 ## Optional recording storage
 
-Local multimodal activities default to `AUDIO_RECORDING_STORAGE_ENABLED=false`. Audio is still processed by the AI provider and can be played during the conversation. Transcripts, scores and feedback remain in Supabase. Historical playback requires previously saved audio. Hosted installs with no flag retain the original upload behavior. The switch applies to the app's multimodal recording endpoints, independently of debug logging, file uploads or external Pipecat agents.
+Local and hosted multimodal activities automatically save recordings when both `FIREBASE_STORAGE_BUCKET` and `FIREBASE_SERVICE_ACCOUNT_BASE64` are configured. Set `AUDIO_RECORDING_STORAGE_ENABLED=false` to opt out even when the app uses Firebase for other files. Setting it to `true` requires both values and reports missing configuration. With neither an explicit flag nor complete credentials, uploads stay off.
 
-**Privacy warning** ? The existing recording uploader requests the GCS `publicRead` object ACL. Anyone with the URL can access those recordings. Keep recording storage off for private student data. Buckets enforcing uniform access or public access prevention will reject that ACL.
+Conversation bubbles can replay recorded speech in memory even if storage is off or an upload fails. Historical playback requires a successful upload. Transcripts, scores and feedback remain in Supabase. This switch is independent of file uploads, AI logs, native feedback audio and external Pipecat agents.
 
-For non-sensitive demo recordings only, use a dedicated GCS bucket and service account with permission to create objects and set their ACLs. The Google AI key cannot access the bucket. Store the service account JSON outside the repository. Encode the JSON with the following command in PowerShell or a Unix shell and copy its output privately.
+Use a private bucket with public access prevention and grant the service account permission to write and read objects. The app authorizes playback before issuing a short-lived signed URL. Existing public recordings retain their original access settings. The Google AI key cannot access the bucket. Store the service account JSON outside the repository. Encode the JSON with the following command in PowerShell or a Unix shell and copy its output privately.
 
 ```sh
 node -e "console.log(require('node:fs').readFileSync(process.argv[1]).toString('base64'))" /path/to/service-account.json

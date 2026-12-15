@@ -44,6 +44,8 @@ export const feedbackBlockSchema = z.object({
 
 export const feedbackDocSchema = z.object({
   version: z.literal(1),
+  // Set by the server when grading a conversation, independent of the current UI language.
+  locale: z.string().optional(),
   blocks: z.array(feedbackBlockSchema),
 });
 

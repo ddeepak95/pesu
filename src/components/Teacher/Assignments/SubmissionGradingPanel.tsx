@@ -232,7 +232,7 @@ export function SubmissionGradingPanel({
 
   // Review-gate progress (questions with >= 1 non-stale attempt).
   const attemptedQuestions = useMemo(
-    () => (grading?.questions ?? []).filter((q) => q.attempts.some((a) => !a.stale)),
+    () => (grading?.questions ?? []).filter((q) => q.attempts.some((a) => !a.stale && a.score != null)),
     [grading],
   );
   const reviewedCount = attemptedQuestions.filter((q) => q.reviewed).length;
@@ -455,7 +455,7 @@ export function SubmissionGradingPanel({
                 ))}
               </SelectContent>
             </Select>
-            <TooltipProvider>
+            {currentAttempt?.score != null && <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
@@ -482,8 +482,8 @@ export function SubmissionGradingPanel({
                     : "Make this attempt count toward the grade."}
                 </TooltipContent>
               </Tooltip>
-            </TooltipProvider>
-            {isSelectedCounted &&
+            </TooltipProvider>}
+            {currentAttempt?.score != null && isSelectedCounted &&
               (gradingQuestion?.reviewed ? (
                 <span className="inline-flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
                   <BadgeCheck className="h-3.5 w-3.5" /> Reviewed
@@ -501,6 +501,8 @@ export function SubmissionGradingPanel({
           <SkeletonLine className="h-20 w-full" />
           <SkeletonLine className="h-20 w-full" />
         </div>
+      ) : currentAttempt && currentAttempt.score == null ? (
+        <p className="text-sm text-muted-foreground">Conversation completed without grading.</p>
       ) : currentAttempt && currentEdit ? (
         <>
           <EditableAttemptGradingForm

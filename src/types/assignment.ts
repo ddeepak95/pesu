@@ -335,6 +335,8 @@ export interface Assignment {
    * Defaults to false.
    */
   experience_rating_required?: boolean;
+  /** Multimodal only. Defaults to true. False records completion without grading. */
+  conversation_feedback_enabled?: boolean;
   /**
    * When true, AI-generated feedback is held pending teacher review before being shown to students.
    * The teacher can edit the feedback before approving it.

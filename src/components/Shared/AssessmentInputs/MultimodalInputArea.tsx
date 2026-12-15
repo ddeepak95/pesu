@@ -49,6 +49,8 @@ import { isSarvamSttCatalogModel } from "@/lib/konvo-voice/speech/constants";
 import { splitAudioForSarvam } from "@/lib/konvo-voice/speech/splitAudioForSarvam";
 import { cn } from "@/lib/utils";
 
+import { formatConversation, type ConversationTurn } from "@/lib/multimodal/completion";
+
 interface ChatMessage {
   id: string;
   role: "student" | "assistant";
@@ -149,19 +151,20 @@ function resolveMessageContent(m: ChatMessage): string {
   return "";
 }
 
-// Full bidirectional conversation transcript sent to the evaluator
-// (Student:/Bot: per turn), resolving action cards via resolveMessageContent
-// so all action kinds appear truthfully, answered or not.
-function formatFullConversationTranscript(messages: ChatMessage[]): string {
-  const parts: string[] = [];
-  for (const m of messages) {
-    if (m.hidden) continue;
-    const content = resolveMessageContent(m).trim();
-    if (!content) continue;
-    const label = m.role === "student" ? "Student" : "Tutor";
-    parts.push(`${label}: ${content}`);
-  }
-  return parts.join("\n\n");
+// Keep the same visible turns for the transcript, grading and retries.
+function visibleTurns(messages: ChatMessage[]): ConversationTurn[] {
+  return messages.flatMap((message) => {
+    if (message.hidden || message.error) return [];
+    const content = resolveMessageContent(message).trim();
+    if (!content) return [];
+    return [{
+      role: message.role,
+      content,
+      ...(message.action?.kind === "mcq" && message.action.answeredIndex !== undefined
+        ? { answeredMcq: true as const }
+        : {}),
+    }];
+  });
 }
 
 function decodeBase64ToBytes(base64: string): Uint8Array {
@@ -251,6 +254,7 @@ export function MultimodalInputArea({
   attempts,
   nextAttemptNumber,
   isEvaluating,
+  feedbackEnabled = true,
   onSubmitForEvaluation,
   onLanguageDisabledChange,
   onNavigationDisabledChange,
@@ -276,13 +280,26 @@ export function MultimodalInputArea({
   const messageAudioUrlsRef = React.useRef<Map<string, string>>(new Map());
   const [messageAudioAvailableIds, setMessageAudioAvailableIds] = React.useState<Set<string>>(new Set());
   const replayAudioRef = React.useRef<HTMLAudioElement | null>(null);
+  const replayActive = React.useRef(true);
+  // Bubble playback is local. Uploads may be disabled, slow or unsuccessful.
+  const rememberClip = React.useCallback((id: string, clip: Blob) => {
+    if (!replayActive.current || !clip.size) return;
+    const urls = messageAudioUrlsRef.current;
+    const previous = urls.get(id);
+    if (previous) URL.revokeObjectURL(previous);
+    urls.set(id, URL.createObjectURL(clip));
+    setMessageAudioAvailableIds(prev => new Set(prev).add(id));
+  }, []);
   React.useEffect(() => {
     const urls = messageAudioUrlsRef.current;
+    replayActive.current = true;
     return () => {
+      replayActive.current = false;
       replayAudioRef.current?.pause();
       for (const url of urls.values()) {
         if (url.startsWith("blob:")) URL.revokeObjectURL(url);
       }
+      urls.clear();
     };
   }, []);
   const [playingMessageId, setPlayingMessageId] = React.useState<string | null>(null);
@@ -730,9 +747,8 @@ export function MultimodalInputArea({
 
         if (attempt?.realtimeConversation) {
           await composite;
-          if (!res.ok) throw new Error(`Realtime audio upload failed (HTTP ${res.status}): ${data.details || data.error || res.statusText}`);
         }
-        return { audioFileUrl: data.audioFileUrl ?? "" };
+        if (!res.ok) throw new Error(`Audio upload failed (HTTP ${res.status}): ${data.details || data.error || res.statusText}`);
       } catch (utteranceError) {
         console.error("Failed to persist utterance audio", utteranceError);
         return null;
@@ -756,13 +772,13 @@ export function MultimodalInputArea({
     // The activity is over — discard any in-progress mic recording (no turn is
     // produced) so the mic doesn't stay hot behind the evaluating overlay.
     cancelRecording();
-    const answerText = formatFullConversationTranscript(messagesRef.current).trim();
+    const turns = visibleTurns(messagesRef.current);
     // handleEvaluate re-throws on failure (a contract the static-text input relies
     // on for answer preservation). Here the transcript already lives in messagesRef
     // and the failure is shown via the retry card, so swallow it to avoid an
     // unhandled rejection propagating up through runFinish's void call.
     try {
-      await onSubmitForEvaluation(answerText, sessionId);
+      await onSubmitForEvaluation(formatConversation(turns), sessionId, turns);
     } catch {
       /* surfaced in-place by AssessmentShell's retry card */
     }
@@ -973,10 +989,7 @@ export function MultimodalInputArea({
         }
         const wav = pcmToWavArrayBuffer(pcmBytes, sampleRate);
         const wavBlob = new Blob([wav], { type: "audio/wav" });
-        if (currentAttempt?.live && speechMode === "on_demand") {
-          messageAudioUrlsRef.current.set(assistantMessageId, URL.createObjectURL(wavBlob));
-          setMessageAudioAvailableIds(prev => new Set(prev).add(assistantMessageId));
-        }
+        rememberClip(assistantMessageId, wavBlob);
         if (!currentAttempt?.recordingStorageEnabled) return;
         botOrdinalRef.current += 1;
         void persistUtteranceAudio({
@@ -988,11 +1001,6 @@ export function MultimodalInputArea({
           generatedContent: assistantText.trim(),
           interrupted,
           chatMessageId: assistantMessageId,
-        }).then((result) => {
-          if (result?.audioFileUrl && !messageAudioUrlsRef.current.has(assistantMessageId)) {
-            messageAudioUrlsRef.current.set(assistantMessageId, result.audioFileUrl);
-            setMessageAudioAvailableIds((prev) => new Set([...prev, assistantMessageId]));
-          }
         });
       };
 
@@ -1205,20 +1213,14 @@ export function MultimodalInputArea({
             });
             // Persist the deferred audio with the resolved canonical text.
             for (const [msgId, audioBlob] of deferredStudentAudioRef.current) {
-              void persistUtteranceAudio({
+              rememberClip(msgId, audioBlob);
+              if (currentAttempt?.recordingStorageEnabled) void persistUtteranceAudio({
                 dbRole: "student",
                 storageRole: "user",
                 ordinal: userOrdinalRef.current,
                 audioBlob,
                 content: chosenText,
                 chatMessageId: msgId,
-              }).then((result) => {
-                // Mark the student's own audio replayable so the bubble shows a
-                // play button (mirrors the assistant persist path below).
-                if (result?.audioFileUrl) {
-                  messageAudioUrlsRef.current.set(msgId, result.audioFileUrl);
-                  setMessageAudioAvailableIds((prev) => new Set([...prev, msgId]));
-                }
               });
               deferredStudentAudioRef.current.delete(msgId);
             }
@@ -1255,9 +1257,7 @@ export function MultimodalInputArea({
               speechSegmentPrepared = true;
             }
           } else if (event.type === "speech_chunk") {
-            if (currentAttempt?.recordingStorageEnabled || (currentAttempt?.live && speechMode === "on_demand")) {
-              pcmChunks.push(decodeBase64ToBytes(event.base64));
-            }
+            if (speechMode !== "none") pcmChunks.push(decodeBase64ToBytes(event.base64));
             if (speechMode !== "automatic") continue;
             if (!speechSegmentPrepared) {
               playback.prepareSegment(0, { sampleRate });
@@ -1394,18 +1394,14 @@ export function MultimodalInputArea({
                 ? { ...m, content: resolvedText, transcriptCandidates: undefined, status: undefined }
                 : m,
             );
-            void persistUtteranceAudio({
+            rememberClip(msgId, audioBlob);
+            if (currentAttempt?.recordingStorageEnabled) void persistUtteranceAudio({
               dbRole: "student",
               storageRole: "user",
               ordinal: userOrdinalRef.current,
               audioBlob,
               content: resolvedText,
               chatMessageId: msgId,
-            }).then((result) => {
-              if (result?.audioFileUrl) {
-                messageAudioUrlsRef.current.set(msgId, result.audioFileUrl);
-                setMessageAudioAvailableIds((prev) => new Set([...prev, msgId]));
-              }
             });
           }
           deferredStudentAudioRef.current.delete(msgId);
@@ -1454,6 +1450,7 @@ export function MultimodalInputArea({
       onIntegrityAccessRevoked,
       playback,
       persistUtteranceAudio,
+      rememberClip,
       question.order,
       question.id,
       sessionId,
@@ -1774,9 +1771,9 @@ export function MultimodalInputArea({
           // confirms the chat_messages row exists — same FK-ordering rule the
           // transcribe path below follows. Persistence still converts to WAV
           // (unrelated to what's sent to the model, see persistUtteranceAudio).
-          if (attempt?.recordingStorageEnabled) {
-            deferredStudentAudioRef.current.set(pendingMessageId, await tryConvertToWavBlob(recorded));
-          }
+          deferredStudentAudioRef.current.set(pendingMessageId,
+            attempt?.recordingStorageEnabled ? await tryConvertToWavBlob(recorded) : recorded,
+          );
 
           setIsTranscribing(false);
           await runAssistantTurn(historyWithPending, {
@@ -1903,7 +1900,7 @@ export function MultimodalInputArea({
         // Defer audio persistence until the turn's `user_transcript` SSE event
         // confirms the chat_messages row exists — persisting eagerly here can
         // race ahead of that insert and violate the audio row's FK.
-        if (attempt?.recordingStorageEnabled) deferredStudentAudioRef.current.set(pendingMessageId, wavBlob);
+        deferredStudentAudioRef.current.set(pendingMessageId, wavBlob);
 
         setIsTranscribing(false);
         // In dual mode the model resolves userTranscript itself from the two
@@ -2196,6 +2193,7 @@ export function MultimodalInputArea({
       supportLanguage={supportEnabled ? supportLanguage : undefined} fileSubmissionsContent={fileSubmissionsContent}
       textEnabled={botPromptConfig?.multimodal_interaction?.realtimeTextEnabled ?? true}
       allowCopyPaste={allowCopyPaste}
+      feedbackEnabled={feedbackEnabled}
       isEvaluating={Boolean(isEvaluating)}
       disabled={Boolean(maxAttemptsReached || isEvaluating)} onMicPending={onVoiceMicPermissionRequestPendingChange}
       onActive={onLanguageDisabledChange} onNavigationDisabled={onNavigationDisabledChange}
@@ -2207,7 +2205,10 @@ export function MultimodalInputArea({
           ordinal: ordinal.current,
           audioBlob: blob, content, interrupted, chatMessageId: id });
       }}
-      onEvaluate={turns => onSubmitForEvaluation(formatFullConversationTranscript(turns), sessionId)}
+      onEvaluate={messages => {
+        const turns = visibleTurns(messages);
+        return onSubmitForEvaluation(formatConversation(turns), sessionId, turns);
+      }}
     />;
   }
   return (
@@ -2357,10 +2358,10 @@ export function MultimodalInputArea({
               {isEvaluating ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Evaluating...
+                  {feedbackEnabled ? "Evaluating..." : "Saving..."}
                 </>
               ) : (
-                "Finish & Evaluate"
+                feedbackEnabled ? "Finish & Evaluate" : "Finish"
               )}
             </Button>
           </div>
@@ -2371,7 +2372,7 @@ export function MultimodalInputArea({
           Maximum attempts reached.
         </p>
       )}
-      {isEvaluating ? <EvaluatingIndicator /> : null}
+      {isEvaluating ? <EvaluatingIndicator message={feedbackEnabled ? undefined : "Saving your conversation?"} /> : null}
       {micRequestPending ? (
         <div
           className="fixed inset-0 z-[95] flex flex-col items-center justify-center gap-4 bg-black/60 backdrop-blur-[1px]"

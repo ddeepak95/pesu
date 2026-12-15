@@ -130,6 +130,7 @@ export default function CreateAssignmentPage() {
     feedback_focus: data.feedbackFocus ?? null,
     experience_rating_enabled: data.experienceRatingEnabled ?? false,
     experience_rating_required: data.experienceRatingRequired ?? false,
+    conversation_feedback_enabled: data.conversationFeedbackEnabled ?? true,
     feedback_requires_approval: data.feedbackRequiresApproval ?? false,
     batch_grade_release: data.batchGradeRelease ?? false,
     allow_copy_paste: data.allowCopyPaste ?? false,

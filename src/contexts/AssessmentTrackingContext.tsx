@@ -3,14 +3,12 @@
 import { createContext, useContext } from "react";
 
 interface AssessmentTrackingContextValue {
-  trackFeedbackOpened: () => void;
   trackFinishMarkCompleteClicked: () => void;
 }
 
 const noop = () => {};
 
 const AssessmentTrackingContext = createContext<AssessmentTrackingContextValue>({
-  trackFeedbackOpened: noop,
   trackFinishMarkCompleteClicked: noop,
 });
 

@@ -826,6 +826,8 @@ export function buildGcsPrefixes(closure: ClassClosure): string[] {
 /** Convert a stored value (raw object path OR public URL) to a bucket path. */
 export function urlToPath(bucketName: string, value: string): string | null {
   if (!value) return null;
+  // Private recordings are already collected by the voice-recordings prefix sweep.
+  if (value.startsWith("/api/multimodal/audio/recording?")) return null;
   if (!/^https?:\/\//i.test(value)) return value.replace(/^\/+/, "");
   const marker = `storage.googleapis.com/${bucketName}/`;
   const idx = value.indexOf(marker);

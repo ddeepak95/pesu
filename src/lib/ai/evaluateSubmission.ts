@@ -5,6 +5,7 @@
  * control which provider/model/key are used, and every attempt is metered.
  */
 
+import { closingMessages, conversationReference, type ConversationTurn } from "@/lib/multimodal/completion";
 import { buildEvaluationSystemMessage } from "@/lib/activityTypes/registry";
 import type { ActivityTypeKind } from "@/lib/activityTypes/types";
 import type { MeteredTextModel } from "@/lib/ai/gateway";
@@ -38,6 +39,7 @@ export interface EvaluateSubmissionParams {
   handle: MeteredTextModel;
   questionPrompt: string;
   answerText: string;
+  turns?: ConversationTurn[];
   rubric: Array<{ item: string; points: number }>;
   language: string;
   sharedContext?: string;
@@ -68,11 +70,8 @@ export interface EvaluationOutput {
   maxScore: number;
 }
 
-export async function evaluateSubmission(
-  params: EvaluateSubmissionParams,
-): Promise<EvaluationOutput> {
+export function evaluationInstructions(params: Omit<EvaluateSubmissionParams, "handle">) {
   const {
-    handle,
     questionPrompt,
     answerText,
     rubric,
@@ -82,10 +81,7 @@ export async function evaluateSubmission(
     feedbackFocus,
     activityType,
     evaluationSystemPersona,
-    onRetryAttempt,
   } = params;
-
-  const maxScore = rubric.reduce((sum, item) => sum + item.points, 0);
 
   const languageNames = Object.fromEntries(
     supportedLanguages.map((lang) => [lang.code, lang.name]),
@@ -96,7 +92,7 @@ export async function evaluateSubmission(
     buildEvaluationUserMessage({
         questionPrompt,
         rubric,
-        answerText,
+        answerText: params.turns ? conversationReference : answerText,
         languageName,
         sharedContext,
       }, customEvaluationPrompt),
@@ -108,6 +104,12 @@ export async function evaluateSubmission(
     evaluationSystemPersona,
   );
 
+  return { systemMessage, userMessageContent };
+}
+
+export async function evaluateSubmission(params: EvaluateSubmissionParams): Promise<EvaluationOutput> {
+  const { handle, rubric, onRetryAttempt } = params;
+  const { systemMessage, userMessageContent } = evaluationInstructions(params);
   // Generate, then validate feedback_output against the Zod schema. If it is
   // structurally invalid, regenerate (bounded) with a corrective note appended.
   // Only after exhausting retries do we fall back to wrapping overall_feedback in
@@ -123,7 +125,7 @@ export async function evaluateSubmission(
       schema: evaluationSchema,
       messages: [
         { role: "system", content: systemMessage },
-        { role: "user", content },
+        ...(params.turns ? closingMessages(params.turns, content) : [{ role: "user" as const, content }]),
       ],
       // Student-facing interactive flow: keep silent retries short; beyond this
       // the student controls the retry via the UI. See plan §4/§7.
@@ -143,6 +145,15 @@ export async function evaluateSubmission(
     feedbackDoc = feedbackDocFromText(evaluationResult.overall_feedback ?? "");
   }
 
+  return scoreEvaluation(evaluationResult, feedbackDoc, rubric);
+}
+
+export function scoreEvaluation(
+  evaluationResult: EvaluationResult,
+  feedbackDoc: FeedbackDoc,
+  rubric: EvaluateSubmissionParams["rubric"],
+): EvaluationOutput {
+  const maxScore = rubric.reduce((sum, item) => sum + item.points, 0);
   // The flat `feedback` text mirrors the document (fallback render + search).
   const overallFeedback =
     flattenFeedbackDoc(feedbackDoc) || evaluationResult.overall_feedback || "";

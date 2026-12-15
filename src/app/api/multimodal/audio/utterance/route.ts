@@ -1,7 +1,7 @@
 import { recordingStorageEnabled } from "@/lib/multimodal/recordingStorage";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { saveRecordingAudio } from "@/lib/multimodal/saveRecordingAudio";
+import { canSaveRecording, saveRecordingAudio } from "@/lib/multimodal/saveRecordingAudio";
 import { ensureAttemptSession } from "@/lib/submissions/attemptSessions";
 
 type DbRole = "student" | "assistant";
@@ -60,13 +60,15 @@ export async function POST(request: NextRequest) {
     }
 
     if (submissionId.startsWith("tp-")) return NextResponse.json({ ok: true });
+    const supabase = await createServerSupabaseClient();
+    if (!(await canSaveRecording(supabase, submissionId, assignmentId))) {
+      return NextResponse.json({ error: "Recording unavailable" }, { status: 403 });
+    }
     const bytes = Buffer.from(await audio.arrayBuffer());
-    const safeSubmissionId = submissionId.replaceAll("/", "_").replaceAll("\\", "_");
-    const storagePath = `voice-recordings/${safeSubmissionId}/${questionOrder}/${attemptNumber}/${storageRole}-${utteranceOrdinal}.wav`;
-    const audioFileUrl = await saveRecordingAudio(storagePath, bytes, audio.type || "audio/wav");
+    const storagePath = `voice-recordings/${submissionId}/private/${questionOrder}/${attemptNumber}/${storageRole}-${utteranceOrdinal}.wav`;
+    const audioFileUrl = await saveRecordingAudio(storagePath, bytes, "audio/wav");
 
     const utteranceId = `${submissionId}:${questionOrder}:${attemptNumber}:${storageRole}:${utteranceOrdinal}`;
-    const supabase = await createServerSupabaseClient();
 
     if (sessionId) {
       await ensureAttemptSession(supabase, {

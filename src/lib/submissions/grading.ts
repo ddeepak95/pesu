@@ -386,6 +386,8 @@ export async function setSelectedAttempt(
     .select("id")
     .eq("submission_question_id", submissionQuestionId)
     .eq("attempt_number", attemptNumber)
+    .eq("stale", false)
+    .not("score", "is", null)
     .maybeSingle();
   if (aErr) throw aErr;
   if (!attempt) {

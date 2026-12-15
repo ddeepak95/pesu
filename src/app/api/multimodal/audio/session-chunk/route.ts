@@ -1,7 +1,7 @@
 import { recordingStorageEnabled } from "@/lib/multimodal/recordingStorage";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { saveRecordingAudio } from "@/lib/multimodal/saveRecordingAudio";
+import { canSaveRecording, saveRecordingAudio } from "@/lib/multimodal/saveRecordingAudio";
 
 function asInt(value: FormDataEntryValue | null): number | null {
   if (typeof value !== "string") return null;
@@ -43,12 +43,14 @@ export async function POST(request: NextRequest) {
     }
 
     if (submissionId.startsWith("tp-")) return NextResponse.json({ ok: true });
-    const bytes = Buffer.from(await audio.arrayBuffer());
-    const safeSubmissionId = submissionId.replaceAll("/", "_").replaceAll("\\", "_");
-    const storagePath = `voice-recordings/${safeSubmissionId}/${questionOrder}/${attemptNumber}/session_composite_chunk_${String(chunkIndex).padStart(3, "0")}.wav`;
-    const audioFileUrl = await saveRecordingAudio(storagePath, bytes, audio.type || "audio/wav");
-
     const supabase = await createServerSupabaseClient();
+    if (!(await canSaveRecording(supabase, submissionId, assignmentId))) {
+      return NextResponse.json({ error: "Recording unavailable" }, { status: 403 });
+    }
+    const bytes = Buffer.from(await audio.arrayBuffer());
+    const storagePath = `voice-recordings/${submissionId}/private/${questionOrder}/${attemptNumber}/session_composite_chunk_${String(chunkIndex).padStart(3, "0")}.wav`;
+    const audioFileUrl = await saveRecordingAudio(storagePath, bytes, "audio/wav");
+
     const { error } = await supabase.rpc("record_session_audio_chunk", {
       p_submission_id: submissionId,
       p_question_order: questionOrder,

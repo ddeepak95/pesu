@@ -252,7 +252,8 @@ export async function POST(request: NextRequest) {
     if (attemptId) {
       const { data, error } = await supabase.from("submission_attempts")
         .select("conversation_mode,submission_questions!submission_attempts_submission_question_id_fkey!inner(submission_id,question_id,submissions!inner(assignment_id))")
-        .eq("id", attemptId).eq("submission_questions.submission_id", submissionId)
+        .eq("id", attemptId).is("completed_at", null).eq("stale", false)
+        .eq("submission_questions.submission_id", submissionId)
         .eq("submission_questions.question_id", questionId)
         .eq("submission_questions.submissions.assignment_id", assignmentId).maybeSingle();
       if (error) throw error;

@@ -74,6 +74,10 @@ export async function runGeminiLiveTurn(
     apiKey: string;
     call: Pick<ResolvedMultimodalTurnCall, "system" | "messages">;
     actions: ActionKind[];
+    evaluation?: {
+      schema: Record<string, unknown>;
+      accept: (args: unknown) => string;
+    };
     candidates?: string[];
     silent: boolean;
     signal: AbortSignal;
@@ -90,7 +94,12 @@ export async function runGeminiLiveTurn(
 ) {
   const history = input.call.messages.slice(0, -1);
   const latest = input.call.messages.at(-1)!.content;
-  const declarations = liveToolDeclarations(input.actions);
+  const declarations = input.evaluation ? [{
+    name: "submit_evaluation",
+    description: "Submit the complete rubric and feedback before speaking.",
+    parametersJsonSchema: input.evaluation.schema,
+  }] : liveToolDeclarations(input.actions);
+  let narration: string | undefined;
   if (input.candidates?.length) {
     declarations.push({
       name: "select_transcript",
@@ -165,7 +174,7 @@ export async function runGeminiLiveTurn(
             parts: [
               {
                 text:
-                  input.call.system +
+                  input.evaluation ? input.call.system : input.call.system +
                   "\nSpeak your reply aloud. Use the provided tools for activity controls." +
                   (input.silent
                     ? " This is a silent turn. Issue only the requested activity tool call."
@@ -178,6 +187,7 @@ export async function runGeminiLiveTurn(
           },
           inputAudioTranscription: {},
           outputAudioTranscription: {},
+          contextWindowCompression: { slidingWindow: {} },
           realtimeInputConfig: {
             automaticActivityDetection: { disabled: true },
           },
@@ -237,7 +247,10 @@ export async function runGeminiLiveTurn(
           }
           if (content?.inputTranscription?.finished) await finishTranscript();
           else if (!transcriptReady && transcript.trim()) releaseOutput();
-          if (content?.outputTranscription?.text) {
+          if (input.evaluation && !narration && content?.modelTurn?.parts?.some(p => p.inlineData)) {
+            throw new Error("Unexpected speech before grading.");
+          }
+          if (content?.outputTranscription?.text && (!input.evaluation || narration)) {
             output += content.outputTranscription.text;
             const delta = content.outputTranscription.text;
             deliver(() => input.onText(delta));
@@ -252,6 +265,11 @@ export async function runGeminiLiveTurn(
           if (event.toolCall) {
             const functionResponses = event.toolCall.functionCalls.map(
               ({ id, name, args }) => {
+                if (input.evaluation) {
+                  if (name !== "submit_evaluation" || narration) throw new Error("Unexpected grading tool.");
+                  narration = input.evaluation.accept(args);
+                  return { id, name, response: { accepted: true, readVerbatim: narration } };
+                }
                 if (name === "end_conversation") endConversation = true;
                 else if (name === "select_transcript" && input.candidates) {
                   const index = args?.index;
@@ -278,7 +296,8 @@ export async function runGeminiLiveTurn(
             // Selection can consume a model turn with only a tool call. The
             // learner still needs a spoken reply to their selected utterance.
             if (
-              input.candidates?.length &&
+              (input.candidates?.length || narration) &&
+              !receivedAudio &&
               !output &&
               !action &&
               !requestedSpokenReply
@@ -289,7 +308,7 @@ export async function runGeminiLiveTurn(
               send({ realtimeInput: { activityStart: {} } });
               send({
                 realtimeInput: {
-                  text: "The transcript selection is complete. Reply aloud to the selected learner utterance now.",
+                  text: narration ? "Read the accepted readVerbatim text aloud now." : "The transcript selection is complete. Reply aloud to the selected learner utterance now.",
                 },
               });
               send({ realtimeInput: { activityEnd: {} } });

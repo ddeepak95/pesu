@@ -1,3 +1,4 @@
+import type { ConversationTurn } from "@/lib/multimodal/completion";
 import { Question, BotPromptConfig } from "@/types/assignment";
 import { SubmissionAttempt } from "@/types/submission";
 
@@ -21,6 +22,7 @@ export interface AssessmentInputProps {
    */
   nextAttemptNumber: number;
   isEvaluating: boolean;
+  feedbackEnabled?: boolean;
 
   /**
    * `sessionId` (multimodal only) stamps `submission_attempts.session_id`
@@ -30,6 +32,7 @@ export interface AssessmentInputProps {
   onSubmitForEvaluation: (
     answerText: string,
     sessionId?: string,
+    turns?: ConversationTurn[],
   ) => Promise<void>;
   onLanguageDisabledChange?: (disabled: boolean) => void;
   onNavigationDisabledChange?: (disabled: boolean) => void;

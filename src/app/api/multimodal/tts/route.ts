@@ -1,5 +1,6 @@
 import { aiAccessDisabledResponse } from "@/lib/ai/metering/access";
 import { NextRequest, NextResponse } from "next/server";
+import { resolveMultimodalSpeechModelsForAssignment } from "@/lib/konvo-voice/resolveMultimodalSpeechModelsForClass";
 import { getCatalogEntry } from "@/lib/konvo-voice/sessionCatalog";
 import { sseEvent, sseHeaders } from "@/lib/konvo-voice/sse";
 import {
@@ -19,6 +20,7 @@ import { quotaExceededResponse } from "@/lib/ai/metering/quota";
 interface MultimodalTtsBody {
   ttsModelId: string;
   text: string;
+  purpose?: "feedback";
   language: string;
   assignmentId?: string;
   contextId?: string;
@@ -54,6 +56,14 @@ export async function POST(request: NextRequest) {
     }
 
     const resolvedAssignmentId = assignmentId?.trim() || null;
+    if (body.purpose === "feedback") {
+      const models = resolvedAssignmentId
+        ? await resolveMultimodalSpeechModelsForAssignment(resolvedAssignmentId)
+        : null;
+      if (!models?.ttsConfigured || models.ttsModelId !== ttsModelId) {
+        return NextResponse.json({ error: "Feedback voice unavailable" }, { status: 409 });
+      }
+    }
     const supabase = await createServerSupabaseClient();
     const classDbId = resolvedAssignmentId
       ? await getClassDbIdForAssignment(supabase, resolvedAssignmentId)
@@ -68,9 +78,8 @@ export async function POST(request: NextRequest) {
       const speechContext: AiCallContext = {
         classDbId,
         assignmentId: resolvedAssignmentId,
-        // Session-internal TTS call (on-demand/lazy synthesis) for an
-        // already-admitted session (D6) — no separate per-call check.
-        admittedAtSessionStart: true,
+        // Feedback can be requested after the admitted conversation has ended.
+        admittedAtSessionStart: body.purpose !== "feedback",
       };
       let ttsClient;
       try {

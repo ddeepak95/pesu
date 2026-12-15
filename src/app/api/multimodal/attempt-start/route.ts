@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
       ? attempts.select("conversation_mode,submission_questions!submission_attempts_submission_question_id_fkey!inner(submission_id,question_id),attempt_sessions!attempt_sessions_attempt_id_fkey!inner(id)")
           .eq("attempt_sessions.id", sessionId)
       : attempts.select("conversation_mode,submission_questions!submission_attempts_submission_question_id_fkey!inner(submission_id,question_id)")
-          .eq("stale", false).is("graded_at", null).is("score", null);
+          .eq("stale", false).is("completed_at", null).is("graded_at", null).is("score", null);
     const { data: current, error: currentError } = await currentQuery
       .eq("submission_questions.submission_id", submissionId)
       .eq("submission_questions.question_id", questionId)

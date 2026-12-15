@@ -235,6 +235,7 @@ export async function createAssignment(
     feedback_focus?: FeedbackFocusArea[] | null; // Teacher feedback-focus areas (title + description)
     experience_rating_enabled?: boolean; // Whether to ask students to rate their experience
     experience_rating_required?: boolean; // Whether the experience rating is required
+    conversation_feedback_enabled?: boolean;
     feedback_requires_approval?: boolean; // Whether feedback must be approved by teacher before student sees it
     batch_grade_release?: boolean; // Hold all grades, release together (vs. per-submission)
     allow_copy_paste?: boolean;
@@ -290,6 +291,7 @@ export async function createAssignment(
       feedback_focus: assignment.feedback_focus ?? null,
       experience_rating_enabled: assignment.experience_rating_enabled ?? false,
       experience_rating_required: assignment.experience_rating_required ?? false,
+      conversation_feedback_enabled: assignment.conversation_feedback_enabled ?? true,
       feedback_requires_approval: assignment.feedback_requires_approval ?? false,
       batch_grade_release: assignment.batch_grade_release ?? false,
       allow_copy_paste: assignment.allow_copy_paste ?? false,
@@ -363,6 +365,7 @@ export async function updateAssignment(
     feedback_focus?: FeedbackFocusArea[] | null; // Teacher feedback-focus areas (title + description)
     experience_rating_enabled?: boolean; // Whether to ask students to rate their experience
     experience_rating_required?: boolean; // Whether the experience rating is required
+    conversation_feedback_enabled?: boolean;
     feedback_requires_approval?: boolean; // Whether feedback must be approved by teacher before student sees it
     batch_grade_release?: boolean; // Hold all grades, release together (vs. per-submission)
     allow_copy_paste?: boolean;
@@ -409,6 +412,7 @@ export async function updateAssignment(
     feedback_focus: assignment.feedback_focus ?? null,
     experience_rating_enabled: assignment.experience_rating_enabled ?? false,
     experience_rating_required: assignment.experience_rating_required ?? false,
+    conversation_feedback_enabled: assignment.conversation_feedback_enabled ?? true,
     feedback_requires_approval: assignment.feedback_requires_approval ?? false,
     batch_grade_release: assignment.batch_grade_release ?? false,
     allow_copy_paste: assignment.allow_copy_paste ?? false,

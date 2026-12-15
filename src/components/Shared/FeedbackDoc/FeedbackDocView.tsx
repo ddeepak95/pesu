@@ -2,15 +2,10 @@
 
 import { Component, type ReactNode } from "react";
 import { type FeedbackDoc } from "@/types/feedbackDoc";
-import type { RubricScore } from "@/types/submission";
 import { FeedbackBlock } from "./FeedbackBlock";
-import { RubricBreakdown } from "./RubricBreakdown";
 
 export interface FeedbackDocViewProps {
   doc: FeedbackDoc;
-  rubricScores?: RubricScore[] | null;
-  useStarDisplay?: boolean;
-  starScale?: number;
   /** Plain-text feedback rendered if the structured render throws (legacy fallback). */
   fallbackText?: string | null;
 }
@@ -38,20 +33,10 @@ class FeedbackDocBoundary extends Component<
   }
 }
 
-/**
- * Top-level renderer for a structured feedback document. Maps over the narrative
- * section blocks, then always appends the rubric breakdown last (from
- * rubricScores) when scores exist — so the grade is consistently placed and
- * never duplicated/desynced from the doc.
- */
 export function FeedbackDocView({
   doc,
-  rubricScores,
-  useStarDisplay = false,
-  starScale = 5,
   fallbackText,
 }: FeedbackDocViewProps) {
-  const hasRubricScores = !!rubricScores && rubricScores.length > 0;
 
   const fallback = fallbackText ? (
     <div className="p-3 bg-muted/50 rounded-md">
@@ -65,13 +50,6 @@ export function FeedbackDocView({
         {doc.blocks.map((block, i) => (
           <FeedbackBlock key={i} block={block} />
         ))}
-        {hasRubricScores && (
-          <RubricBreakdown
-            rubricScores={rubricScores ?? []}
-            useStarDisplay={useStarDisplay}
-            starScale={starScale}
-          />
-        )}
       </div>
     </FeedbackDocBoundary>
   );

@@ -47,6 +47,7 @@ export interface CurrentAttempt {
   max_score: number;
   stale: boolean;
   score: number | null;
+  completed_at: string | null;
   graded_at: string | null;
   created_at: string;
 }

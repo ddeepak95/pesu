@@ -371,8 +371,8 @@ export function SubmissionsListSection({
 
   const classRows: SubmissionsTableRow[] = useMemo(() => {
     return classSubmissions.map((item) => {
-      const pendingReview = item.hasAttempts && !item.released;
-      const scoreDisplay = !item.hasAttempts
+      const pendingReview = item.hasAttempts && !!item.maxScore && !item.released;
+      const scoreDisplay = item.hasAttempts && !item.maxScore ? "Ungraded" : !item.hasAttempts
         ? "-"
         : !item.released
           ? "Pending review"
@@ -494,8 +494,8 @@ export function SubmissionsListSection({
 
   const publicRows: SubmissionsTableRow[] = useMemo(() => {
     return publicSubmissions.map((item) => {
-      const pendingReview = item.hasAttempts && !item.released;
-      const scoreDisplay = !item.hasAttempts
+      const pendingReview = item.hasAttempts && !!item.maxScore && !item.released;
+      const scoreDisplay = item.hasAttempts && !item.maxScore ? "Ungraded" : !item.hasAttempts
         ? "-"
         : !item.released
           ? "Pending review"
@@ -533,16 +533,17 @@ export function SubmissionsListSection({
   const heldSubmissionIds = useMemo(() => {
     const ids: string[] = [];
     for (const s of classSubmissions)
-      if (s.hasAttempts && !s.released && s.submission)
+      if (s.hasAttempts && s.maxScore && !s.released && s.submission)
         ids.push(s.submission.submission_id);
     for (const s of publicSubmissions)
-      if (s.hasAttempts && !s.released) ids.push(s.submission.submission_id);
+      if (s.hasAttempts && s.maxScore && !s.released) ids.push(s.submission.submission_id);
     return ids;
   }, [classSubmissions, publicSubmissions]);
   const totalPendingCount = heldSubmissionIds.length;
 
   const showBulkApproveButton =
     !!assignment?.feedback_requires_approval &&
+    !(assignment.assessment_mode === "multimodal" && assignment.conversation_feedback_enabled === false) &&
     bulkFeedbackApprovalEnabled &&
     totalPendingCount > 0;
 
