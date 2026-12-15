@@ -1,6 +1,3 @@
-[submodule "pesu-server"]
-	path = pesu-server
-	url = https://github.com/ddeepak95/pesu-server
 [submodule "convoed-docs"]
 	path = convoed-docs
 	url = https://github.com/ddeepak95/convoed-docs

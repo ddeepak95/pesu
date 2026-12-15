@@ -4,7 +4,6 @@ let initialized = false;
 
 /**
  * Initialize Firebase Admin SDK (singleton).
- * Mirrors the Python backend pattern in pesu-server/firebase_storage.py.
  * Uses FIREBASE_SERVICE_ACCOUNT_BASE64 and FIREBASE_STORAGE_BUCKET env vars.
  */
 function ensureInitialized() {

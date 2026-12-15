@@ -78,7 +78,7 @@ export const KONVO_STT_MODEL_LOCALES: Readonly<
     "id", "it", "kn", "ja", "ko", "mr", "pt", "ru", "es", "ta", "th", "tr",
     "uk", "vi",
   ]),
-  // Cartesia Ink Whisper STT (pesu-server LANGUAGE_CONSTANTS).
+  // Cartesia Ink Whisper STT.
   "cartesia-ink-whisper": new Set<LocaleTag>([
     "ar", "bn", "zh", "cs", "da", "nl", "en", "en-IN", "fr", "de", "el", "he",
     "hi", "id", "it", "kn", "ja", "ko", "ml", "mr", "pa", "pt", "ru", "es",

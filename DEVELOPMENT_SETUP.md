@@ -30,7 +30,7 @@ Live handles the demo's voice turns directly. The separate speech models serve w
 | Google OAuth | Optional Google sign-in. Seeded email login works without it. |
 | Firebase Admin / Google Cloud Storage (GCS) | Optional recording persistence, submission files, images, class documents and cloud AI debug logs. |
 | Document AI | PDF parsing for class documents. Production processing also uses Cloud Run and Cloud Tasks. |
-| Pipecat | Separate voice workflow. Set `PIPECAT_USE_CLOUD=true`, `PIPECAT_API_KEY` and `AGENT_NAME` for a deployed agent, or use `git submodule update --init pesu-server` and point `PIPECAT_LOCAL_ENDPOINT` at your running server. Test with a Pipecat voice activity. |
+| Pipecat | Separate voice workflow. Set `PIPECAT_USE_CLOUD=true`, `PIPECAT_API_KEY` and `AGENT_NAME` for a deployed agent, or point `PIPECAT_LOCAL_ENDPOINT` at a separately running local Pipecat server. Test with a Pipecat voice activity. |
 | OpenAI, Cartesia, Sarvam | Optional alternatives. Verify their activations in platform AI settings. |
 
 For optional local Google sign-in create an OAuth web client with callback `http://127.0.0.1:54321/auth/v1/callback`. Supply `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET` to the Supabase CLI through your shell, enable `[auth.external.google]` in `supabase/config.toml`, and set `NEXT_PUBLIC_LOCAL_GOOGLE_OAUTH=true` in `.env.local`. Stop and restart Supabase and Next.js, then test the Google button. This is separate from Google AI access.
